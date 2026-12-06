@@ -56,7 +56,8 @@ async function ensureStripePrices(existing, values) {
 export async function GET(request) {
   const supabase=db(); if(!supabase) return json({error:'Supabase server access is not configured.'},503); const auth=await requireStaff(request,supabase); if(auth.error) return auth.error;
   const {data,error}=await supabase.from('locations').select('*').order('sort_order',{ascending:true}).order('created_at',{ascending:true}); if(error) return json({error:'Could not load locations.'},500);
-  return json({locations:data||[]});
+  const locations=(data||[]).map(loc=>({...loc, table_screen_path:`/table-center.html?location=${encodeURIComponent(loc.slug||'')}`}));
+  return json({locations});
 }
 export async function POST(request) {
   const supabase=db(); if(!supabase) return json({error:'Supabase server access is not configured.'},503); const auth=await requireStaff(request,supabase); if(auth.error) return auth.error;

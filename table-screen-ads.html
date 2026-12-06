@@ -4,64 +4,68 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Table screen ads</title>
+<title>Table screen</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{--blue:#3d84f6;--ink:#2c3a4d;--muted:#8b95a8;--bg:#f2f3f5;--line:#eef0f3}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:"Helvetica Neue",Helvetica,Arial,"PingFang SC","Microsoft YaHei",sans-serif}
-.page{max-width:440px;margin:0 auto;padding:64px 22px 72px}
-.mark{width:76px;height:76px;margin:0 auto 16px;border-radius:18px;background:var(--blue);display:grid;place-items:center;color:#fff}
-.mark svg{width:36px;height:36px;display:block}
+.page{max-width:980px;margin:0 auto;padding:28px 22px 48px}
+.mark{width:64px;height:64px;margin:0 auto 12px;border-radius:16px;background:var(--blue);display:grid;place-items:center;color:#fff}
+.mark svg{width:30px;height:30px;display:block}
 h1{margin:0;text-align:center;font-size:24px;font-weight:650;letter-spacing:-.02em}
 .status{margin:10px 0 0;text-align:center;color:var(--muted);font-size:14px;line-height:1.45;min-height:1.4em}
-.stack{margin-top:28px;display:flex;flex-direction:column;gap:14px}
+.stack{margin-top:22px;display:flex;flex-direction:column;gap:14px}
 .field{display:flex;align-items:center;gap:10px;width:100%;min-height:50px;padding:0 14px;border:0;border-radius:10px;background:#fff;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .field svg{flex:none;color:#9aa3b2}
 .field input,.field select{flex:1;min-width:0;height:50px;border:0;background:transparent;font:inherit;color:var(--ink);outline:none}
 .field select{cursor:pointer}
+.field input[readonly]{cursor:text}
 .field input::placeholder{color:#b0b7c3}
 .picker.over{outline:2px solid var(--blue)}
 .file{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.preview{background:#fff;border-radius:10px;min-height:188px;display:grid;place-items:center;overflow:hidden;padding:12px}
-.preview .stage{width:100%;min-height:164px;border-radius:8px;background:#f7f8fa;display:grid;place-items:center}
-.preview img{max-width:100%;max-height:280px;object-fit:contain}
-.ph{margin:0;padding:28px 16px;color:var(--muted);font-size:13px;line-height:1.45;text-align:center}
+.layout{display:grid;grid-template-columns:minmax(260px,380px) minmax(280px,460px);gap:22px;align-items:start;justify-content:center}
+.device-col,.form-col{min-width:0;display:flex;flex-direction:column;gap:12px}
+.device{width:100%;aspect-ratio:800/1280;background:#05080f;border-radius:24px;overflow:hidden;box-shadow:0 18px 40px rgba(20,30,50,.16)}
+.device iframe{width:100%;height:100%;border:0;display:block;background:#05080f}
+.slot{width:min(100%,220px);aspect-ratio:800/960;margin:0 auto;background:#070b14;border-radius:12px;overflow:hidden;display:grid;place-items:center}
+.slot img{width:100%;height:100%;object-fit:cover;display:block}
+.ph{margin:0;padding:16px;color:#c5cedd;font-size:13px;line-height:1.45;text-align:center}
 .submit{width:100%;height:48px;border:0;border-radius:24px;background:var(--blue);color:#fff;font:inherit;font-size:16px;font-weight:550;cursor:pointer}
 .submit:disabled{opacity:.45;cursor:not-allowed}
 .submit.alt{background:#fff;color:var(--blue)}
-.note{margin:0;color:var(--muted);font-size:13px;line-height:1.45;text-align:center}
+.note{margin:0;color:var(--muted);font-size:13px;line-height:1.45}
 .err{margin:0;color:#d14343;font-size:13px;line-height:1.4;text-align:center;min-height:1.2em}
 .list{background:#fff;border-radius:10px;padding:14px 14px 8px}
 .list h2{margin:0 0 4px;font-size:15px;font-weight:650}
 .slides{display:flex;flex-direction:column}
 .slide{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
-.slide img{width:96px;height:68px;object-fit:contain;background:#f7f8fa;border-radius:8px;flex:none}
+.slide img{width:96px;height:72px;object-fit:cover;background:#070b14;border-radius:8px;flex:none}
 .meta{flex:1;min-width:0}
 .meta strong{display:block;font-size:14px;font-weight:650}
 .tag{display:inline-block;margin-top:4px;color:var(--blue);font-size:12px;font-weight:650}
 .tag.wait{color:var(--muted)}
-.meta .note{text-align:left;margin-top:2px}
 .remove{margin-top:6px;padding:0;border:0;background:transparent;color:#d14343;font:inherit;font-size:13px;cursor:pointer}
 .tools{display:flex;justify-content:center;gap:16px;flex-wrap:wrap}
 .tools button{padding:0;border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
 .tools .danger{color:#d14343}
+.signin{max-width:440px;margin:0 auto}
 .hidden{display:none}
+@media(max-width:800px){.layout{grid-template-columns:1fr}.device{max-width:420px;margin:0 auto}}
 </style>
 </head>
 <body>
 <main class="page">
   <div class="mark" aria-hidden="true">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
-      <rect x="3" y="5" width="18" height="14" rx="2"></rect>
-      <path d="M7 15l3.2-3.2a1 1 0 0 1 1.4 0L15 15"></path>
-      <circle cx="9" cy="9" r="1" fill="currentColor" stroke="none"></circle>
+      <rect x="7" y="2.5" width="10" height="19" rx="2"></rect>
+      <path d="M11 18.5h2"></path>
     </svg>
   </div>
-  <h1>Table screen ads</h1>
+  <h1>Table screen</h1>
   <p class="status" id="status">Checking the owner session…</p>
 
-  <section class="stack hidden" id="signIn">
+  <section class="stack signin hidden" id="signIn">
     <p class="note">Sign in with the owner account. This page stays off the public site.</p>
     <label class="field">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.5 19.2a6.5 6.5 0 0 1 13 0"></path></svg>
@@ -76,35 +80,53 @@ h1{margin:0;text-align:center;font-size:24px;font-weight:650;letter-spacing:-.02
   </section>
 
   <section class="hidden" id="app">
-    <form class="stack" id="uploadForm">
-      <button class="field picker" id="pickBtn" type="button">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M8 15l2.2-2.2a1 1 0 0 1 1.4 0L14 15"></path><circle cx="9" cy="9" r=".9" fill="currentColor" stroke="none"></circle></svg>
-        <span id="pickLabel">Choose a picture</span>
-      </button>
-      <input class="file" id="file" name="file" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Picture file">
+    <div class="stack">
       <label class="field">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7.5"></circle><path d="M12 8.5V12l2.5 1.5"></path></svg>
-        <select id="secs" name="secs" aria-label="How long it stays on screen">
-          <option value="6" selected>6 seconds on screen</option>
-          <option value="12">12 seconds on screen</option>
-          <option value="20">20 seconds on screen</option>
-        </select>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 10.5 12 4l8 6.5V20H4z"></path><path d="M9 20v-6h6v6"></path></svg>
+        <select id="restaurant" aria-label="Restaurant"></select>
       </label>
-      <div class="preview" id="preview"><div class="stage"><p class="ph">Your picture will preview here, full frame, not cropped.</p></div></div>
-      <button class="submit" id="replaceBtn" type="submit">Show this picture on the table screen</button>
-      <button class="submit alt" id="addBtn" type="button">Add it to the rotation</button>
-      <p class="note">Show this picture replaces whatever is playing. Add it to the rotation keeps the pictures already there. The file is stored as you upload it. Nothing is cropped.</p>
-      <p class="err" id="uploadErr"></p>
-    </form>
-    <section class="list stack">
-      <h2>On the table screen now</h2>
-      <div class="slides" id="slides"></div>
-      <div class="tools">
-        <button id="refreshBtn" type="button">Refresh</button>
-        <button class="danger" id="clearBtn" type="button">Clear all pictures</button>
-        <button id="signOutBtn" type="button">Sign out</button>
+      <p class="note" id="restaurantMeta">Each restaurant has its own tablet.</p>
+      <label class="field">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7.1.1l1.4-1.4a5 5 0 0 0-7.1-7.1l-.8.8"></path><path d="M14 11a5 5 0 0 0-7.1-.1L5.5 12.3a5 5 0 0 0 7.1 7.1l.8-.8"></path></svg>
+        <input id="tabletUrl" readonly aria-label="Tablet link" spellcheck="false">
+      </label>
+      <button class="submit alt" id="copyLink" type="button">Copy tablet link</button>
+    </div>
+    <div class="layout stack">
+      <div class="device-col">
+        <p class="note">This is that restaurant's table screen. The portrait is 800×1280. The sponsored picture fills 800×960 and scales with this panel.</p>
+        <div class="device"><iframe id="tabletFrame" title="Restaurant table screen"></iframe></div>
       </div>
-    </section>
+      <form class="form-col" id="uploadForm">
+        <button class="field picker" id="pickBtn" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M8 15l2.2-2.2a1 1 0 0 1 1.4 0L14 15"></path><circle cx="9" cy="9" r=".9" fill="currentColor" stroke="none"></circle></svg>
+          <span id="pickLabel">Choose a picture</span>
+        </button>
+        <input class="file" id="file" name="file" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Picture file">
+        <label class="field">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7.5"></circle><path d="M12 8.5V12l2.5 1.5"></path></svg>
+          <select id="secs" name="secs" aria-label="How long it stays on screen">
+            <option value="6" selected>6 seconds on screen</option>
+            <option value="12">12 seconds on screen</option>
+            <option value="20">20 seconds on screen</option>
+          </select>
+        </label>
+        <div class="slot" id="preview"><p class="ph">Your picture previews here in the 800×960 slot.</p></div>
+        <button class="submit" id="replaceBtn" type="submit">Show this picture on the table screen</button>
+        <button class="submit alt" id="addBtn" type="button">Add it to the rotation</button>
+        <p class="note">Show this picture replaces this restaurant's current ad. Add it to the rotation keeps the pictures already on this restaurant. Other restaurants stay as they are. The file is stored as you upload it. On the tablet it fills the slot, and the whole picture stays visible only when its shape is more than about 12% off that slot.</p>
+        <p class="err" id="uploadErr"></p>
+        <section class="list">
+          <h2>On this restaurant's table screen</h2>
+          <div class="slides" id="slides"></div>
+          <div class="tools">
+            <button id="refreshBtn" type="button">Refresh</button>
+            <button class="danger" id="clearBtn" type="button">Clear all pictures</button>
+            <button id="signOutBtn" type="button">Sign out</button>
+          </div>
+        </section>
+      </form>
+    </div>
   </section>
 </main>
 <script>
@@ -114,9 +136,11 @@ const app = document.getElementById('app');
 const fileInput = document.getElementById('file');
 const pickBtn = document.getElementById('pickBtn');
 const pickLabel = document.getElementById('pickLabel');
+const restaurantSelect = document.getElementById('restaurant');
 let sb = null;
 let session = null;
 let previewUrl = '';
+let restaurants = [];
 
 function authStorage(){
   return {
@@ -129,8 +153,14 @@ function esc(value){
   return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
 function showStatus(text){ statusEl.textContent = text; }
+function usesContain(width, height){
+  if (!width || !height) return false;
+  const imageRatio = width / height;
+  const slotRatio = 800 / 960;
+  return Math.min(imageRatio, slotRatio) / Math.max(imageRatio, slotRatio) < 0.88;
+}
 function emptyPreview(){
-  return '<div class="stage"><p class="ph">Your picture will preview here, full frame, not cropped.</p></div>';
+  return '<p class="ph">Your picture previews here in the 800×960 slot.</p>';
 }
 function paintFile(file){
   if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -143,7 +173,11 @@ function paintFile(file){
   }
   pickLabel.textContent = file.name;
   previewUrl = URL.createObjectURL(file);
-  preview.innerHTML = `<div class="stage"><img src="${previewUrl}" alt="Upload preview"></div>`;
+  preview.innerHTML = `<img src="${previewUrl}" alt="Upload preview">`;
+  const img = preview.querySelector('img');
+  img.addEventListener('load', () => {
+    img.style.objectFit = usesContain(img.naturalWidth, img.naturalHeight) ? 'contain' : 'cover';
+  });
 }
 function takeFile(file){
   const err = document.getElementById('uploadErr');
@@ -156,7 +190,45 @@ function takeFile(file){
   transfer.items.add(file);
   fileInput.files = transfer.files;
   paintFile(file);
-  showStatus('Preview ready. Submit it to play this picture on the table screen.');
+  showStatus('Preview ready. Submit it to put this picture on the selected restaurant only.');
+}
+function current(){
+  return restaurants.find(loc => loc.slug === restaurantSelect.value) || null;
+}
+function tabletPath(loc){
+  const slug = String(loc && loc.slug || '');
+  const expected = '/table-center.html?location=' + encodeURIComponent(slug);
+  return loc && loc.table_screen_path === expected ? loc.table_screen_path : expected;
+}
+function preferredSlug(list){
+  let saved = '';
+  try { saved = sessionStorage.getItem('beseen_table_restaurant') || ''; } catch (e) {}
+  if (list.some(loc => loc.slug === saved)) return saved;
+  if (list.some(loc => loc.slug === 'exclusive')) return 'exclusive';
+  return list[0] ? list[0].slug : '';
+}
+function optionLabel(loc, duplicateNames){
+  const city = loc.city ? ' · ' + loc.city : '';
+  const name = duplicateNames.has(loc.name) ? `${loc.name} (${loc.slug})` : loc.name;
+  return name + city;
+}
+function reloadPreview(){
+  const loc = current();
+  const frame = document.getElementById('tabletFrame');
+  const link = document.getElementById('tabletUrl');
+  const meta = document.getElementById('restaurantMeta');
+  if (!loc) {
+    frame.removeAttribute('src');
+    link.value = '';
+    meta.textContent = 'No restaurants are saved yet. Add one under Locations & Devices.';
+    return;
+  }
+  const path = tabletPath(loc);
+  link.value = new URL(path, location.origin).href;
+  const live = loc.status === 'live' && loc.visibility === 'public';
+  meta.textContent = (live ? 'Live restaurant. ' : 'Saved restaurant. ') + 'Open the tablet link on that restaurant\'s tablet. It is not listed on the public site. Pictures uploaded here play only there.';
+  frame.title = loc.name + ' table screen';
+  frame.src = path + '&v=' + Date.now();
 }
 
 async function ownerSession(){
@@ -188,14 +260,38 @@ async function api(form){
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Request failed.');
+  if (data.location && data.location.slug && data.location.slug !== restaurantSelect.value) {
+    throw new Error('That picture was not saved to this restaurant.');
+  }
   return data;
+}
+
+async function loadRestaurants(){
+  const res = await fetch('/api/admin-locations', {
+    cache: 'no-store',
+    headers: { authorization: 'Bearer ' + session.access_token }
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Could not load restaurants.');
+  restaurants = (Array.isArray(data.locations) ? data.locations : []).filter(loc => loc && loc.slug && loc.name);
+  const names = restaurants.map(loc => loc.name);
+  const duplicateNames = new Set(names.filter((name, index) => names.indexOf(name) !== index));
+  restaurantSelect.innerHTML = restaurants.map(loc => `<option value="${esc(loc.slug)}">${esc(optionLabel(loc, duplicateNames))}</option>`).join('');
+  const slug = preferredSlug(restaurants);
+  if (slug) restaurantSelect.value = slug;
+  reloadPreview();
 }
 
 function renderSlides(slides){
   const box = document.getElementById('slides');
+  const loc = current();
   const list = Array.isArray(slides) ? slides : [];
+  if (!loc) {
+    box.innerHTML = '<p class="note">Choose a restaurant to see its pictures.</p>';
+    return;
+  }
   if (!list.length) {
-    box.innerHTML = '<p class="note">No picture yet. The table screen keeps its built-in ads until you submit one.</p>';
+    box.innerHTML = `<p class="note">No picture yet for ${esc(loc.name)}. The tablet keeps its built-in ads until you submit one.</p>`;
     return;
   }
   box.innerHTML = list.map((slide, index) => {
@@ -214,40 +310,46 @@ function renderSlides(slides){
 }
 
 async function loadSlides(){
-  const res = await fetch('/api/upload-location-image?kind=table-screen', { cache: 'no-store' });
+  const slug = restaurantSelect.value;
+  if (!slug) { renderSlides([]); return; }
+  const res = await fetch('/api/upload-location-image?kind=table-screen&location=' + encodeURIComponent(slug), { cache: 'no-store' });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Could not load the current pictures.');
+  if (data.location && data.location.slug && data.location.slug !== slug) throw new Error('Could not load this restaurant\'s pictures.');
   renderSlides(data.slides);
 }
 
 function needOwner(){
-  if (session) return true;
-  document.getElementById('uploadErr').textContent = 'Uploads need the live site. Sign in with the owner account there.';
+  if (session && current()) return true;
+  document.getElementById('uploadErr').textContent = session ? 'Choose a restaurant first.' : 'Uploads need the live site. Sign in with the owner account there.';
   return false;
 }
 
 async function sendFile(mode){
   const err = document.getElementById('uploadErr');
   const file = fileInput.files && fileInput.files[0];
+  const loc = current();
   err.textContent = '';
   if (!file) { err.textContent = 'Choose an image first.'; return; }
   if (!needOwner()) return;
   const form = new FormData();
   form.set('kind', 'table-screen');
+  form.set('location', loc.slug);
   form.set('mode', mode);
   form.set('secs', document.getElementById('secs').value);
   form.set('file', file, file.name);
   document.getElementById('replaceBtn').disabled = true;
   document.getElementById('addBtn').disabled = true;
-  showStatus(mode === 'add' ? 'Adding this picture to the rotation…' : 'Putting this picture on the table screen…');
+  showStatus(mode === 'add' ? `Adding this picture to ${loc.name} only…` : `Putting this picture on ${loc.name}'s table screen…`);
   try {
     const data = await api(form);
     renderSlides(data.slides);
     fileInput.value = '';
     paintFile(null);
+    reloadPreview();
     showStatus(mode === 'add'
-      ? 'Added to the rotation. The table screen picks it up within a few seconds.'
-      : 'This picture is now what plays on the table screen.');
+      ? `Added to ${loc.name}'s rotation. Other restaurants are unchanged.`
+      : `This picture replaced the ad on ${loc.name}'s table screen.`);
   } catch (error) {
     err.textContent = error.message;
     showStatus('Signed in as the owner. The upload did not go through.');
@@ -273,32 +375,63 @@ pickBtn.addEventListener('drop', event => {
 fileInput.addEventListener('change', () => takeFile(fileInput.files && fileInput.files[0]));
 document.getElementById('uploadForm').addEventListener('submit', event => { event.preventDefault(); sendFile('replace'); });
 document.getElementById('addBtn').addEventListener('click', () => sendFile('add'));
-document.getElementById('refreshBtn').addEventListener('click', () => loadSlides().catch(error => { document.getElementById('uploadErr').textContent = error.message; }));
+restaurantSelect.addEventListener('change', () => {
+  try { sessionStorage.setItem('beseen_table_restaurant', restaurantSelect.value); } catch (e) {}
+  fileInput.value = '';
+  paintFile(null);
+  document.getElementById('uploadErr').textContent = '';
+  reloadPreview();
+  const loc = current();
+  showStatus(loc ? `Signed in as the owner. Pictures go only to ${loc.name}.` : 'Choose a restaurant.');
+  loadSlides().catch(error => { document.getElementById('uploadErr').textContent = error.message; });
+});
+document.getElementById('copyLink').addEventListener('click', async () => {
+  const value = document.getElementById('tabletUrl').value;
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+    showStatus('Tablet link copied.');
+  } catch (e) {
+    document.getElementById('tabletUrl').focus();
+    document.getElementById('tabletUrl').select();
+    showStatus('Select the tablet link and copy it.');
+  }
+});
+document.getElementById('refreshBtn').addEventListener('click', () => {
+  reloadPreview();
+  loadSlides().catch(error => { document.getElementById('uploadErr').textContent = error.message; });
+});
 document.getElementById('clearBtn').addEventListener('click', async () => {
+  const loc = current();
   if (!needOwner()) return;
-  if (!confirm('Remove every uploaded picture from the table screen?')) return;
+  if (!confirm(`Remove every uploaded picture from ${loc.name}'s table screen?`)) return;
   const form = new FormData();
   form.set('kind', 'table-screen');
+  form.set('location', loc.slug);
   form.set('action', 'clear');
   try {
     const data = await api(form);
     renderSlides(data.slides);
-    showStatus('Cleared. The table screen is back to its built-in ads.');
+    reloadPreview();
+    showStatus(`Cleared ${loc.name}. That tablet is back to its built-in ads.`);
   } catch (error) {
     document.getElementById('uploadErr').textContent = error.message;
   }
 });
 document.getElementById('slides').addEventListener('click', async event => {
   const button = event.target.closest('[data-remove]');
+  const loc = current();
   if (!button || !needOwner()) return;
   const form = new FormData();
   form.set('kind', 'table-screen');
+  form.set('location', loc.slug);
   form.set('action', 'remove');
   form.set('image', button.dataset.remove);
   try {
     const data = await api(form);
     renderSlides(data.slides);
-    showStatus('Removed from the table screen.');
+    reloadPreview();
+    showStatus(`Removed from ${loc.name}'s table screen.`);
   } catch (error) {
     document.getElementById('uploadErr').textContent = error.message;
   }
@@ -328,16 +461,18 @@ document.getElementById('signInBtn').addEventListener('click', async () => {
   try {
     const found = await ownerSession();
     if (!found) {
-      showStatus('Sign in to upload a picture for the table screen.');
+      showStatus('Sign in to choose a restaurant and upload its table screen.');
       signIn.classList.remove('hidden');
       return;
     }
-    showStatus('Signed in as the owner. Choose a picture, preview it, then put it on the table screen.');
     app.classList.remove('hidden');
+    await loadRestaurants();
+    const loc = current();
+    showStatus(loc ? `Signed in as the owner. Pictures go only to ${loc.name}.` : 'Signed in as the owner. Add a restaurant under Locations & Devices.');
     await loadSlides();
   } catch (error) {
     if (error.message === 'offline') {
-      showStatus('This preview can open the page, but uploads need the live site. Open /table-screen-ads.html there and sign in with the owner account.');
+      showStatus('This preview can open the page, but choosing a restaurant and uploading need the live site. Open Control Center, then Table screen, and sign in with the owner account.');
       app.classList.remove('hidden');
       renderSlides([]);
       return;

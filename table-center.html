@@ -770,6 +770,7 @@ window.qrcode = function(){ let rows = null;
     const devRef = db.doc("devices/" + id);
     let device = null;
     let myCalls = {};
+    let guestNote = "";
     let busy = false;
 
     // register this tablet once
@@ -837,12 +838,21 @@ window.qrcode = function(){ let rows = null;
     db.doc("settings/venue").onSnapshot(snap => { defaultMenu = snap.exists ? String(snap.data().menuUrl || "") : ""; refreshQr(); }, () => {});
     db.collection("groups").onSnapshot(qs => { tGroups = {}; qs.docs.forEach(d => tGroups[d.id] = d.data()); refreshQr(); }, () => {});
     db.doc("settings/ads").onSnapshot(snap => { savedAds = snap.exists ? (snap.data().slides || []) : []; applyScreenAds(); }, () => {});
-    async function pullScreenAds(){
+    function restaurantSlug(){
       try{
-        const res = await fetch("/api/upload-location-image?kind=table-screen", { cache: "no-store" });
+        const params = new URLSearchParams(location.search);
+        return String(params.get("location") || params.get("restaurant") || "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "").replace(/^-+|-+$/g, "").slice(0, 80);
+      }catch(e){ return ""; }
+    }
+    async function pullScreenAds(){
+      const slug = restaurantSlug();
+      if (!slug) return;
+      try{
+        const res = await fetch("/api/upload-location-image?kind=table-screen&location=" + encodeURIComponent(slug), { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
         if (!data || !Array.isArray(data.slides)) return;
+        if (data.location && data.location.slug && data.location.slug !== slug) return;
         screenSlides = data.slides;
         applyScreenAds();
       }catch(e){}
@@ -875,8 +885,8 @@ window.qrcode = function(){ let rows = null;
       const PHRASE = { waiter: "Server is coming", charcoal: "Coal is on the way", bill: "Staff notified — we'll be right with you", water: "Water is on the way" };
       const any = Object.values(myCalls);
       const phrase = Object.keys(myCalls).map(k => PHRASE[k] || "Staff notified — we'll be right with you").join(" · ");
-      $("#tStatus").textContent = !any.length ? "" : phrase + ". Requests are not stored yet.";
-      $("#tCancel").classList.toggle("hidden", !any.length);
+      $("#tStatus").textContent = guestNote || (!any.length ? "" : phrase + ". Requests are not stored yet.");
+      $("#tCancel").classList.toggle("hidden", !guestNote && !any.length);
     }
 
     async function request(kind){
@@ -900,8 +910,7 @@ window.qrcode = function(){ let rows = null;
     let payTimer = null;
     function openPay(url){
       const svg = qrSvg(url);
-      if (!svg){ request("bill"); return; }
-      $("#payQr").innerHTML = svg;
+      $("#payQr").innerHTML = svg || "";
       $("#payTbl").textContent = "Table " + device.table;
       $("#payOv").classList.add("on"); $("#payOv").setAttribute("aria-hidden", "false");
       clearTimeout(payTimer); payTimer = setTimeout(closePay, 3 * 60 * 1000);   // back to normal after 3 minutes
@@ -919,15 +928,23 @@ window.qrcode = function(){ let rows = null;
     $("#menuClose").onclick = closeMenu;
     $("#menuOv").addEventListener("click", e => { if (e.target.id === "menuOv") closeMenu(); });
     $("#payOv").addEventListener("click", e => { if (e.target.id === "payOv") closePay(); });
-    $("#payHelp").onclick = () => { closePay(); request("bill"); toast("A server is on the way with your check. Requests are not stored yet."); };
+    $("#payHelp").onclick = () => { closePay(); toast("A server is on the way with your check. Requests are not stored yet."); };
     document.querySelectorAll(".cmd").forEach(b => b.addEventListener("click", () => {
-      const url = b.dataset.kind === "bill" ? payLinkFor() : "";
-      url ? openPay(url) : request(b.dataset.kind);
+      if (b.dataset.kind === "bill") {
+        openPay(payLinkFor() || "https://adsbeseen.com/?demo=pay-table-1");
+        return;
+      }
+      if (b.dataset.kind === "waiter" || b.dataset.kind === "charcoal") {
+        guestNote = (b.dataset.kind === "charcoal" ? "Coal is on the way" : "Server is coming") + ". Requests are not stored yet.";
+        render();
+      }
     }));
     $("#tCancel").addEventListener("click", async () => {
+      guestNote = "";
       for (const k of Object.keys(myCalls)){
         try{ await db.doc("calls/" + id + "-" + k).delete(); }catch(e){}
       }
+      render();
     });
   }
 

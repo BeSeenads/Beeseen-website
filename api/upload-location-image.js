@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 
 const TABLE_EVENT = 'table_screen_ads';
 const TABLE_PREFIX = 'table-center/';
+const LEGACY_LOCATION = 'exclusive';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 function json(data, status = 200) {
@@ -19,6 +20,9 @@ function db() {
 function safeExt(name) {
   return (String(name || 'image.jpg').split('.').pop() || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
 }
+export function cleanSlug(value) {
+  return String(value || '').toLowerCase().trim().replace(/[^a-z0-9-]+/g, '').replace(/^-+|-+$/g, '').slice(0, 80);
+}
 function publicPrefix() {
   return `${String(process.env.SUPABASE_URL || '').replace(/\/$/, '')}/storage/v1/object/public/location-images/${TABLE_PREFIX}`;
 }
@@ -35,21 +39,39 @@ function cleanSlides(list) {
     .filter(slide => tableImageUrlOk(slide.image))
     .slice(0, 30);
 }
-async function readTableAds(supabase) {
+function slugOf(details) {
+  if (!details || typeof details !== 'object') return '';
+  return cleanSlug(details.location || details.slug || '');
+}
+export function pickTableRow(rows, location) {
+  const list = Array.isArray(rows) ? rows : [];
+  const tagged = list.find(row => slugOf(row && row.details) === location);
+  if (tagged) return tagged;
+  if (location === LEGACY_LOCATION) {
+    return list.find(row => !slugOf(row && row.details) && Array.isArray(row && row.details && row.details.slides)) || null;
+  }
+  return null;
+}
+async function findLocation(supabase, slug) {
+  const { data, error } = await supabase.from('locations').select('id,slug,name,city').eq('slug', slug).maybeSingle();
+  if (error) throw error;
+  return data || null;
+}
+async function readTableAds(supabase, location) {
   const { data, error } = await supabase
     .from('billing_events')
-    .select('id,details')
+    .select('id,details,created_at')
     .eq('event_type', TABLE_EVENT)
     .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .limit(200);
   if (error) throw error;
-  return { id: data?.id || null, slides: cleanSlides(data?.details?.slides) };
+  const row = pickTableRow(data || [], location);
+  return { id: row?.id || null, slides: cleanSlides(row?.details?.slides) };
 }
-async function writeTableAds(supabase, id, slides, userId) {
-  const details = { slides: cleanSlides(slides), updatedAt: Date.now() };
+async function writeTableAds(supabase, id, slides, userId, location) {
+  const details = { location, slides: cleanSlides(slides), updatedAt: Date.now() };
   const write = id
-    ? await supabase.from('billing_events').update({ details, user_id: userId, created_at: new Date().toISOString() }).eq('id', id)
+    ? await supabase.from('billing_events').update({ details, user_id: userId, created_at: new Date().toISOString() }).eq('id', id).eq('event_type', TABLE_EVENT)
     : await supabase.from('billing_events').insert({ event_type: TABLE_EVENT, details, user_id: userId });
   if (write.error) throw write.error;
   return details.slides;
@@ -67,19 +89,30 @@ async function requireOwner(request, supabase) {
 function storagePath(url) {
   const prefix = publicPrefix();
   if (!tableImageUrlOk(url)) return '';
-  const path = decodeURIComponent(url.slice(prefix.length)).split('?')[0];
-  if (!path || path.includes('..') || path.includes('/') || !/^[\w.-]+$/.test(path)) return '';
-  return TABLE_PREFIX + path;
+  let path = '';
+  try { path = decodeURIComponent(url.slice(prefix.length)).split('?')[0]; }
+  catch { return ''; }
+  if (!path || path.includes('..') || path.includes('\\') || path.startsWith('/')) return '';
+  if (/^[a-z0-9-]{1,80}\/[\w.-]+$/.test(path) || /^[\w.-]+$/.test(path)) return TABLE_PREFIX + path;
+  return '';
+}
+function locationPayload(location) {
+  return { slug: location.slug, name: location.name, city: location.city || '' };
 }
 
 export async function GET(request) {
-  const kind = String(new URL(request.url).searchParams.get('kind') || '');
+  const url = new URL(request.url);
+  const kind = String(url.searchParams.get('kind') || '');
   if (kind !== 'table-screen') return json({ error: 'Not found.' }, 404);
   const supabase = db();
-  if (!supabase) return json({ slides: [] });
+  if (!supabase) return json({ slides: [], location: null });
+  const slug = cleanSlug(url.searchParams.get('location') || url.searchParams.get('restaurant') || '');
+  if (!slug) return json({ slides: [], location: null });
   try {
-    const saved = await readTableAds(supabase);
-    return json({ slides: saved.slides });
+    const location = await findLocation(supabase, slug);
+    if (!location) return json({ slides: [], location: null });
+    const saved = await readTableAds(supabase, location.slug);
+    return json({ slides: saved.slides, location: locationPayload(location) });
   } catch (error) {
     console.error('table screen ads read failed', error?.code || 'error');
     return json({ error: 'Could not load the table screen ads.' }, 500);
@@ -88,7 +121,9 @@ export async function GET(request) {
 
 async function handleTableScreen(supabase, user, form) {
   const owner = user;
-  const saved = await readTableAds(supabase);
+  const location = await findLocation(supabase, cleanSlug(form?.get('location') || form?.get('restaurant') || ''));
+  if (!location) return json({ error: 'Choose a restaurant first.' }, 400);
+  const saved = await readTableAds(supabase, location.slug);
   const action = String(form?.get('action') || '').toLowerCase();
   const file = form?.get('file');
   const hasFile = file && typeof file.arrayBuffer === 'function' && Number(file.size || 0) > 0;
@@ -98,14 +133,14 @@ async function handleTableScreen(supabase, user, form) {
       const path = storagePath(slide.image);
       if (path) await supabase.storage.from('location-images').remove([path]);
     }
-    const slides = await writeTableAds(supabase, saved.id, [], owner.id);
-    return json({ slides });
+    const slides = await writeTableAds(supabase, saved.id, [], owner.id, location.slug);
+    return json({ slides, location: locationPayload(location) });
   }
 
   if (!hasFile && (action === 'remove' || action === 'secs')) {
     const image = String(form?.get('image') || '');
     const current = saved.slides.filter(slide => slide.image === image);
-    if (!current.length || !tableImageUrlOk(image)) return json({ error: 'That picture is not on the table screen.' }, 400);
+    if (!current.length || !tableImageUrlOk(image)) return json({ error: 'That picture is not on this restaurant\'s table screen.' }, 400);
     let next = saved.slides;
     if (action === 'remove') {
       next = saved.slides.filter(slide => slide.image !== image);
@@ -115,8 +150,8 @@ async function handleTableScreen(supabase, user, form) {
       const secs = [6, 12, 20].includes(+form?.get('secs')) ? +form.get('secs') : current[0].secs;
       next = saved.slides.map(slide => slide.image === image ? slideFrom(slide.image, secs) : slide);
     }
-    const slides = await writeTableAds(supabase, saved.id, next, owner.id);
-    return json({ slides });
+    const slides = await writeTableAds(supabase, saved.id, next, owner.id, location.slug);
+    return json({ slides, location: locationPayload(location) });
   }
 
   if (!hasFile) return json({ error: 'Choose an image first.' }, 400);
@@ -124,7 +159,7 @@ async function handleTableScreen(supabase, user, form) {
   if (Number(file.size || 0) > 12 * 1024 * 1024) return json({ error: 'Ad image must be 12 MB or smaller.' }, 400);
 
   const ext = safeExt(file.name);
-  const path = `${TABLE_PREFIX}${Date.now()}-${crypto.randomUUID()}.${ext}`;
+  const path = `${TABLE_PREFIX}${location.slug}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
   const buffer = await file.arrayBuffer();
   const { error } = await supabase.storage.from('location-images').upload(path, buffer, {
     contentType: file.type || 'image/jpeg',
@@ -135,14 +170,14 @@ async function handleTableScreen(supabase, user, form) {
     return json({ error: 'Ad upload failed. Please try again.' }, 500);
   }
   const { data } = supabase.storage.from('location-images').getPublicUrl(path);
-  const url = data?.publicUrl || '';
-  if (!tableImageUrlOk(url)) return json({ error: 'Ad upload failed. Please try again.' }, 500);
+  const imageUrl = data?.publicUrl || '';
+  if (!tableImageUrlOk(imageUrl)) return json({ error: 'Ad upload failed. Please try again.' }, 500);
 
-  const slide = slideFrom(url, form?.get('secs'));
+  const slide = slideFrom(imageUrl, form?.get('secs'));
   const mode = String(form?.get('mode') || 'replace').toLowerCase();
   const next = mode === 'add' ? [...saved.slides, slide].slice(-30) : [slide];
-  const slides = await writeTableAds(supabase, saved.id, next, owner.id);
-  return json({ slides, url });
+  const slides = await writeTableAds(supabase, saved.id, next, owner.id, location.slug);
+  return json({ slides, url: imageUrl, location: locationPayload(location) });
 }
 
 export async function POST(request) {

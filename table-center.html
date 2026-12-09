@@ -111,23 +111,26 @@
     -webkit-mask-image:radial-gradient(ellipse at 50% 35%,#000 0,transparent 70%);mask-image:radial-gradient(ellipse at 50% 35%,#000 0,transparent 70%)}
   .ad-tag{position:absolute;top:16px;right:18px;font-size:10px;letter-spacing:.18em;text-transform:uppercase;
     color:rgba(240,212,138,.7);border:1px solid rgba(216,178,92,.35);padding:4px 9px;border-radius:999px;z-index:2}
-  .ad-stage{position:absolute;inset:0;container-type:size;overflow:hidden}
+  .ad-stage{position:absolute;inset:0;z-index:1;container-type:size;overflow:hidden}
   .slide{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
     padding:40px 44px 80px;gap:14px;opacity:0;transform:translateY(12px);transition:opacity .9s,transform .9s}
   .slide.on{opacity:1;transform:none}
   .slide.has-img{justify-content:flex-start;padding-top:56px}
   .slide.has-img::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
     background:linear-gradient(180deg,rgba(5,6,10,.82) 0%,rgba(5,6,10,.45) 38%,rgba(5,6,10,0) 60%,rgba(5,6,10,.55) 100%)}
-  .slide.img-only::after{display:none}
+  .slide.img-only::after{display:none;content:none}
   .slide > *{position:relative;z-index:1}
-  .slide .sbg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
-  .slide.img-only .sbg{object-fit:cover;object-position:center}
-  .slide.img-fit .sbg{object-fit:contain;object-position:center;top:0;left:0;width:100%;height:calc(100% - 56px);
-    filter:drop-shadow(0 14px 34px rgba(0,0,0,.55))}
-  .slide.img-only:not(.img-fit) .sblur{display:none}
-  .slide.img-only:not(.img-fit)::after{display:block;background:linear-gradient(180deg,rgba(0,0,0,0) 78%,rgba(0,0,0,.55) 100%)}
-  .slide .sblur{position:absolute;inset:-40px;width:calc(100% + 80px);height:calc(100% + 80px);object-fit:cover;z-index:0;
-    filter:blur(34px) brightness(.45) saturate(1.2)}
+  .slide.img-only{padding:0}
+  .slide .sbg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;z-index:0}
+  .slide.img-only .sbg{object-fit:cover;object-position:center;inset:0;width:100%;height:100%}
+  .ad:has(.slide.img-only.on)::before{display:none}
+  #gate,#pickTable{width:800px;height:1280px;align-items:center;justify-content:center;text-align:center;padding:48px 40px;gap:16px;background:#05080f}
+  .gate-title{margin:0;font-family:var(--serif);font-size:48px;font-weight:700;color:var(--gold)}
+  .gate-card{width:100%;max-width:480px;display:flex;flex-direction:column;gap:12px}
+  .gate-card input{width:100%;background:#0b111d;border:1px solid var(--line);border-radius:12px;color:var(--text);font:inherit;font-size:18px;padding:14px 16px;-webkit-user-select:text;user-select:text}
+  .pick-grid{width:100%;max-width:520px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .pick-grid button{min-height:72px;border:1px solid rgba(216,178,92,.5);border-radius:14px;background:rgba(216,178,92,.08);color:var(--text);font-size:18px;font-weight:700}
+  .pick-grid button:active{background:var(--gold);color:var(--accent-ink)}
   .slide .se{font-size:84px;line-height:1;filter:drop-shadow(0 10px 25px rgba(0,0,0,.6))}
   .slide h2{margin:0;font-family:var(--serif);font-weight:700;text-transform:uppercase;font-size:72px;
     line-height:.98;letter-spacing:.01em;color:transparent;background:linear-gradient(180deg,#f6e2a6 0%,#d8b25c 55%,#a8823a 100%);
@@ -299,6 +302,31 @@ window.qrcode = function(){ let rows = null;
 <body>
 <div id="tabletFit"><div id="tablet">
 
+<section id="gate" class="screen">
+  <div class="powered"><small>Powered by</small><b>BeSeen</b><span class="pw-sw"></span><em>Advertising</em></div>
+  <h2 class="gate-title">Sign in</h2>
+  <p class="sub">Use your BeSeen owner or staff account. This tablet opens the table screen after you sign in.</p>
+  <form id="gateForm" class="gate-card">
+    <input id="gateEmail" type="email" autocomplete="username" placeholder="Email" required>
+    <input id="gatePassword" type="password" autocomplete="current-password" placeholder="Password" required>
+    <button class="btn primary" id="gateBtn" type="submit">Sign in</button>
+    <p class="sub" id="gateErr"></p>
+  </form>
+</section>
+
+<section id="pickTable" class="screen hidden">
+  <div class="powered"><small>Powered by</small><b>BeSeen</b><span class="pw-sw"></span><em>Advertising</em></div>
+  <h2 class="gate-title">Which table is this?</h2>
+  <p class="sub" id="pickHint">Choose the physical table for this tablet. It is saved on this device, so another tablet at the same restaurant can be a different table.</p>
+  <div class="pick-grid" id="pickList"></div>
+  <div id="pickEnter" class="gate-card hidden">
+    <input id="pickNum" maxlength="5" inputmode="text" autocapitalize="characters" autocomplete="off" placeholder="Or enter a table number">
+    <button class="btn primary" id="pickSave" type="button">Save on this tablet</button>
+  </div>
+  <p class="sub" id="pickErr"></p>
+  <button class="btn hidden" id="pickBack" type="button">Back to this table</button>
+</section>
+
 <!-- ===== TABLE ===== -->
 <section id="table" class="screen hidden">
  <header class="t-brand">
@@ -369,6 +397,7 @@ window.qrcode = function(){ let rows = null;
 <div class="modal hidden" id="modal"><div class="sheet" id="sheet"></div></div>
 <div class="toast hidden" id="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 (() => {
   const $ = s => document.querySelector(s);
@@ -434,8 +463,7 @@ window.qrcode = function(){ let rows = null;
     let slides = DEFAULT_ADS, idx = 0, timer = null;
     const stage = $("#adStage"), dots = $("#adDots");
     function build(){
-      stage.innerHTML = slides.map(a => `<div class="slide${a.image ? " has-img" : ""}${a.image && a.textOff ? " img-only img-fit" : ""}" ${a.image && a.textOff && a.fit ? 'data-forcefit="1"' : ""}>
-        ${a.image && a.textOff ? `<img class="sblur" src="${esc(adImageSrc(a.image))}" alt="" onerror="this.remove()">` : ""}
+      stage.innerHTML = slides.map(a => `<div class="slide${a.image ? " has-img" : ""}${a.image && a.textOff ? " img-only" : ""}">
         ${a.image ? `<img class="sbg" src="${esc(adImageSrc(a.image))}" alt="" onerror="this.remove()">` : ""}
         ${a.image && a.textOff ? "" : `
         ${a.emoji ? `<div class="se">${esc(a.emoji)}</div>` : ""}
@@ -444,18 +472,6 @@ window.qrcode = function(){ let rows = null;
         ${a.body ? `<p>${esc(a.body)}</p>` : ""}
         ${a.cta ? `<div class="cta">${esc(a.cta)}</div>` : ""}`}</div>`).join("");
       dots.innerHTML = slides.length > 1 ? slides.map(() => "<i></i>").join("") : "";
-      stage.querySelectorAll(".slide.img-only .sbg").forEach(img => {
-        const decide = () => {
-          const sl = img.closest(".slide");
-          if (!img.naturalWidth || sl.dataset.forcefit) return;
-          const ir = img.naturalWidth / img.naturalHeight;
-          const br = stage.offsetWidth / Math.max(1, stage.offsetHeight);
-          // Cover the 800×960 slot unless the photo's shape is more than about 12% off.
-          sl.classList.toggle("img-fit", Math.min(ir, br) / Math.max(ir, br) < 0.88);
-        };
-        img.complete ? decide() : img.addEventListener("load", decide);
-        window.addEventListener("resize", decide);
-      });
       idx = idx % slides.length; showSlide();
       restart();
       $("#adPrev").style.visibility = $("#adNext").style.visibility = slides.length > 1 ? "visible" : "hidden";
@@ -662,6 +678,7 @@ window.qrcode = function(){ let rows = null;
       <div class="row" style="justify-content:stretch;flex-direction:column">
         <button class="btn primary" id="fsBtn">${fsEl() ? "Exit full screen" : "⛶ Go full screen"}</button>
         ${mode === "table" ? `<button class="btn" id="afBtn">Auto full screen on tap: <b>${autoFs() ? "On" : "Off"}</b></button>` : ""}
+        ${restaurantSlug() ? `<button class="btn" id="changeTable">Choose this tablet's table</button>` : ""}
         
         ${mode === "manager" && !lockedLounge() ? `<button class="btn" id="pinSet">🔒 ${staffPinHash ? "Change staff PIN" : "Set staff PIN for tablets"}</button>
           ${staffPinHash ? `<button class="btn ghost danger" id="pinOff">Remove staff PIN</button>` : ""}
@@ -692,6 +709,8 @@ window.qrcode = function(){ let rows = null;
         };
         const af = s.querySelector("#afBtn");
         if (af) af.onclick = () => { store.set("beseen_autofs", autoFs() ? "off" : "on"); settingsSheet(); };
+        const changeTable = s.querySelector("#changeTable");
+        if (changeTable) changeTable.onclick = () => { closeModal(); openTableChoices(); };
       });
   }
   // Table gear needs a long press so guests don't open it by accident
@@ -838,12 +857,6 @@ window.qrcode = function(){ let rows = null;
     db.doc("settings/venue").onSnapshot(snap => { defaultMenu = snap.exists ? String(snap.data().menuUrl || "") : ""; refreshQr(); }, () => {});
     db.collection("groups").onSnapshot(qs => { tGroups = {}; qs.docs.forEach(d => tGroups[d.id] = d.data()); refreshQr(); }, () => {});
     db.doc("settings/ads").onSnapshot(snap => { savedAds = snap.exists ? (snap.data().slides || []) : []; applyScreenAds(); }, () => {});
-    function restaurantSlug(){
-      try{
-        const params = new URLSearchParams(location.search);
-        return String(params.get("location") || params.get("restaurant") || "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "").replace(/^-+|-+$/g, "").slice(0, 80);
-      }catch(e){ return ""; }
-    }
     async function pullScreenAds(){
       const slug = restaurantSlug();
       if (!slug) return;
@@ -866,8 +879,15 @@ window.qrcode = function(){ let rows = null;
       render();
     }, () => {});
 
-    function render(){
+    function shownTable(){
+      const slug = restaurantSlug();
+      if (slug) return savedTabletTable(slug);
       const table = device && device.table;
+      return table == null ? "" : table;
+    }
+    function render(){
+      refreshTableLabel = render;
+      const table = shownTable();
       const assigned = table !== null && table !== undefined && table !== "";
       $("#tPair").classList.toggle("hidden", assigned);
       $("#tMain").classList.toggle("hidden", !assigned);
@@ -903,7 +923,7 @@ window.qrcode = function(){ let rows = null;
     }
     // ---- Check button: show this table's Toast pay QR (if set), otherwise call a server ----
     const payLinkFor = () => {
-      const g = myGroup(), t = device && device.table;
+      const g = myGroup(), t = shownTable();
       const m = g && tGroups[g] && tGroups[g].payLinks;
       return (m && t != null && t !== "") ? cleanUrl(m[String(t)] || "") : "";
     };
@@ -911,7 +931,7 @@ window.qrcode = function(){ let rows = null;
     function openPay(url){
       const svg = qrSvg(url);
       $("#payQr").innerHTML = svg || "";
-      $("#payTbl").textContent = "Table " + device.table;
+      $("#payTbl").textContent = "Table " + shownTable();
       $("#payOv").classList.add("on"); $("#payOv").setAttribute("aria-hidden", "false");
       clearTimeout(payTimer); payTimer = setTimeout(closePay, 3 * 60 * 1000);   // back to normal after 3 minutes
     }
@@ -1475,6 +1495,178 @@ window.qrcode = function(){ let rows = null;
     };
   }
 
+  function restaurantSlug(){
+    try{
+      const params = new URLSearchParams(location.search);
+      const fromQuery = params.get("location") || params.get("restaurant") || "";
+      const fromPath = (location.pathname.match(/^\/t\/([^/]+)\/?$/) || [])[1] || "";
+      return String(fromQuery || fromPath).trim().toLowerCase().replace(/[^a-z0-9-]/g, "").replace(/^-+|-+$/g, "").slice(0, 80);
+    }catch(e){ return ""; }
+  }
+  function cleanTable(value){
+    const raw = String(value || "").trim().toUpperCase().replace(/^TABLE\s+/, "");
+    if (!/^[0-9]{1,4}[A-Z]?$/.test(raw)) return "";
+    const trimmed = raw.replace(/^0+(?=\d)/, "");
+    return /^0/.test(trimmed) ? "" : trimmed;
+  }
+  function tabletTableKey(slug){ return "beseen_tablet_table:" + slug; }
+  function savedTabletTable(slug){ return cleanTable(store.get(tabletTableKey(slug))); }
+  function rememberTabletTable(slug, table){
+    const clean = cleanTable(table);
+    if (!clean) return "";
+    store.set(tabletTableKey(slug), clean);
+    return clean;
+  }
+  let staffSession = null;
+  let sbClient = null;
+  let serviceStarted = false;
+  let refreshTableLabel = function(){};
+  function authStorage(){
+    return {
+      getItem(key){ try { return localStorage.getItem(key); } catch(e){ return null; } },
+      setItem(key, value){ try { localStorage.setItem(key, value); } catch(e){} },
+      removeItem(key){ try { localStorage.removeItem(key); } catch(e){} },
+    };
+  }
+  async function beSeenClient(){
+    if (sbClient) return sbClient;
+    if (!window.supabase || !window.supabase.createClient) throw new Error("offline");
+    const cfgRes = await fetch("/api/config", { cache: "no-store" });
+    const type = cfgRes.headers.get("content-type") || "";
+    if (!cfgRes.ok || !type.includes("json")) throw new Error("offline");
+    const cfg = await cfgRes.json();
+    if (!cfg.supabaseUrl || !cfg.supabasePublishableKey) throw new Error("offline");
+    sbClient = window.supabase.createClient(cfg.supabaseUrl, cfg.supabasePublishableKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storage: authStorage() }
+    });
+    return sbClient;
+  }
+  async function readStaffSession(){
+    const sb = await beSeenClient();
+    const result = await sb.auth.getSession();
+    const session = result && result.data && result.data.session;
+    if (!session) return null;
+    const { data: profile, error } = await sb.from("profiles").select("role").eq("id", session.user.id).single();
+    const role = profile && profile.role;
+    if (error || !["owner", "admin", "staff"].includes(role)) {
+      const denied = new Error("role");
+      denied.role = role || "";
+      throw denied;
+    }
+    return session;
+  }
+  function tableToken(value){
+    return cleanTable(value);
+  }
+  function tablesFromValue(value){
+    const found = [];
+    const add = (item) => {
+      const token = tableToken(item);
+      if (token && !found.includes(token)) found.push(token);
+    };
+    if (Array.isArray(value)) value.forEach(add);
+    else if (value && typeof value === "object") Object.keys(value).forEach(add);
+    else if (typeof value === "string") value.split(/[\s,|]+/).forEach(add);
+    return found;
+  }
+  async function listedTables(session, slug){
+    const headers = { authorization: "Bearer " + session.access_token };
+    let locationRow = null;
+    try {
+      const res = await fetch("/api/admin-locations", { headers, cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        const rows = Array.isArray(data.locations) ? data.locations : [];
+        locationRow = rows.find(row => String(row && row.slug || "").toLowerCase() === slug) || null;
+        if (locationRow) {
+          for (const key of ["tables", "table_numbers", "table_labels", "dining_tables"]) {
+            const list = tablesFromValue(locationRow[key]);
+            if (list.length) return list.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+          }
+        }
+      }
+    } catch(e) {}
+    try {
+      const res = await fetch("/api/analytics?scope=devices", { headers, cache: "no-store" });
+      if (!res.ok) return [];
+      const data = await res.json();
+      const devices = Array.isArray(data.devices) ? data.devices : [];
+      const hints = [slug, locationRow && locationRow.name].filter(Boolean).map(item => String(item).toLowerCase());
+      const found = [];
+      devices.forEach(device => {
+        const name = String(device && device.name || "");
+        const match = name.match(/\btable\s+([0-9]{1,4}[a-z]?)\b/i);
+        const token = match ? cleanTable(match[1]) : "";
+        if (!token) return;
+        const hay = [device.name, device.account, device.mac].join(" ").toLowerCase();
+        if (hints.length && !hints.some(hint => hint && hay.includes(hint))) return;
+        if (!found.includes(token)) found.push(token);
+      });
+      return found.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    } catch(e) { return []; }
+  }
+  function showTablePicker(slug, choices){
+    const listed = Array.isArray(choices) && choices.length > 0;
+    const buttons = listed ? choices : ["1","2","3","4","5","6","7","8","9","10","11","12"];
+    $("#pickHint").textContent = listed
+      ? "Choose the table Locations & Devices already lists for this tablet. The choice stays on this device."
+      : "Pick a table or enter its number. This tablet saves that choice, and another tablet can use a different one.";
+    $("#pickList").innerHTML = buttons.map(table => `<button type="button" data-table="${esc(table)}">Table ${esc(table)}</button>`).join("");
+    $("#pickEnter").classList.toggle("hidden", listed);
+    $("#pickErr").textContent = "";
+    $("#pickBack").classList.toggle("hidden", !serviceStarted);
+    $("#pickList").querySelectorAll("button").forEach(button => {
+      button.onclick = () => chooseTabletTable(slug, button.dataset.table);
+    });
+    show("pickTable");
+  }
+  async function openTableChoices(){
+    const slug = restaurantSlug();
+    if (!slug) return;
+    let choices = [];
+    try { if (staffSession) choices = await listedTables(staffSession, slug); } catch(e) { choices = []; }
+    showTablePicker(slug, choices);
+  }
+  function chooseTabletTable(slug, table){
+    const saved = rememberTabletTable(slug, table);
+    if (!saved) { $("#pickErr").textContent = "Enter a table number, such as 4 or 12B."; return; }
+    openTabletService();
+  }
+  function openTabletService(){
+    mode = "table";
+    show("table");
+    if (!serviceStarted) {
+      serviceStarted = true;
+      start();
+      return;
+    }
+    refreshTableLabel();
+  }
+  async function afterStaffSignIn(slug){
+    if (savedTabletTable(slug)) { openTabletService(); return; }
+    let choices = [];
+    try { choices = await listedTables(staffSession, slug); } catch(e) { choices = []; }
+    showTablePicker(slug, choices);
+  }
+  function gateMessage(text){ const el = $("#gateErr"); if (el) el.textContent = text || ""; }
+  async function bootLocationTablet(slug){
+    show("gate");
+    try {
+      staffSession = await readStaffSession();
+    } catch(error) {
+      staffSession = null;
+      if (error && error.message === "role") {
+        gateMessage("This tablet needs the BeSeen owner or staff account.");
+        try { await (await beSeenClient()).auth.signOut(); } catch(e) {}
+      } else {
+        gateMessage("BeSeen sign-in is not available right now.");
+      }
+      return;
+    }
+    if (!staffSession) return;
+    await afterStaffSignIn(slug);
+  }
+
   async function start(){
     if (DEMO){
       db = makeDemoDb(); room = null; mode = "table";
@@ -1498,15 +1690,57 @@ window.qrcode = function(){ let rows = null;
     mode === "manager" ? runManager() : runTable();
   }
 
-  const fromHash = location.hash.replace("#","");
-  mode = (fromHash === "manager" || fromHash === "table") ? fromHash : store.get("beseen_mode");
-  if (mode && fromHash !== "demo") store.set("beseen_mode", mode);
-  window.addEventListener("hashchange", () => {
-    const h = location.hash.replace("#","");
-    if (h === "demo"){ location.reload(); return; }
-    if ((h === "manager" || h === "table") && h !== mode){ store.set("beseen_mode", h); location.reload(); }
+  const openedSlug = restaurantSlug();
+  $("#gateForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const slug = restaurantSlug();
+    if (!slug) return;
+    const button = $("#gateBtn");
+    gateMessage("");
+    button.disabled = true;
+    try {
+      const sb = await beSeenClient();
+      const email = $("#gateEmail").value.trim();
+      const password = $("#gatePassword").value;
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) { gateMessage(error.message || "Sign in failed."); return; }
+      $("#gatePassword").value = "";
+      staffSession = await readStaffSession();
+      if (!staffSession) { gateMessage("Sign in did not start a session."); return; }
+      await afterStaffSignIn(slug);
+    } catch(error) {
+      staffSession = null;
+      if (error && error.message === "role") {
+        gateMessage("This tablet needs the BeSeen owner or staff account.");
+        try { await (await beSeenClient()).auth.signOut(); } catch(e) {}
+      } else {
+        gateMessage("Sign in failed.");
+      }
+    } finally {
+      button.disabled = false;
+    }
   });
-  start();
+  $("#pickSave").addEventListener("click", () => chooseTabletTable(restaurantSlug(), $("#pickNum").value));
+  $("#pickNum").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") chooseTabletTable(restaurantSlug(), $("#pickNum").value);
+  });
+  $("#pickBack").addEventListener("click", () => { if (serviceStarted) show("table"); });
+
+  if (openedSlug) {
+    bootLocationTablet(openedSlug);
+  } else {
+    $("#gate").classList.add("hidden");
+    $("#pickTable").classList.add("hidden");
+    const fromHash = location.hash.replace("#","");
+    mode = (fromHash === "manager" || fromHash === "table") ? fromHash : store.get("beseen_mode");
+    if (mode && fromHash !== "demo") store.set("beseen_mode", mode);
+    window.addEventListener("hashchange", () => {
+      const h = location.hash.replace("#","");
+      if (h === "demo"){ location.reload(); return; }
+      if ((h === "manager" || h === "table") && h !== mode){ store.set("beseen_mode", h); location.reload(); }
+    });
+    start();
+  }
 })();
 </script>
 </div></div>

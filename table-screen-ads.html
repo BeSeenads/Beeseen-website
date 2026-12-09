@@ -91,6 +91,12 @@ h1{margin:0;text-align:center;font-size:24px;font-weight:650;letter-spacing:-.02
         <input id="tabletUrl" readonly aria-label="Tablet link" spellcheck="false">
       </label>
       <button class="submit alt" id="copyLink" type="button">Copy tablet link</button>
+      <label class="field">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="10" width="12" height="9" rx="1.5"></rect><path d="M8.5 10V8a3.5 3.5 0 0 1 7 0v2"></path></svg>
+        <input id="passcode" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4-digit passcode, such as 6666" aria-label="Tablet passcode">
+      </label>
+      <button class="submit alt" id="savePasscode" type="button">Save passcode for this restaurant</button>
+      <p class="note" id="passcodeNote">Each restaurant has its own passcode. On the tablet, enter it, then choose Manager or Table.</p>
     </div>
     <div class="layout stack">
       <div class="device-col">
@@ -375,6 +381,55 @@ pickBtn.addEventListener('drop', event => {
 fileInput.addEventListener('change', () => takeFile(fileInput.files && fileInput.files[0]));
 document.getElementById('uploadForm').addEventListener('submit', event => { event.preventDefault(); sendFile('replace'); });
 document.getElementById('addBtn').addEventListener('click', () => sendFile('add'));
+async function loadPasscodeState(){
+  const note = document.getElementById('passcodeNote');
+  const loc = current();
+  const input = document.getElementById('passcode');
+  if (input) input.value = '';
+  if (!note) return;
+  if (!loc) {
+    note.textContent = 'Choose a restaurant, then set its 4-digit passcode.';
+    return;
+  }
+  note.textContent = 'Checking the passcode for ' + loc.name + '…';
+  try {
+    const res = await fetch('/api/upload-location-image?kind=table-passcode&location=' + encodeURIComponent(loc.slug), { cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    note.textContent = data.set
+      ? loc.name + ' has a passcode. Enter a new 4-digit code to replace it. On the tablet, enter the passcode, then choose Manager or Table.'
+      : loc.name + ' does not have a passcode yet. Add 4 digits, such as 6666. On the tablet, enter it, then choose Manager or Table.';
+  } catch (e) {
+    note.textContent = 'Each restaurant has its own passcode. On the tablet, enter it, then choose Manager or Table.';
+  }
+}
+document.getElementById('savePasscode').addEventListener('click', async () => {
+  const loc = current();
+  const err = document.getElementById('uploadErr');
+  const input = document.getElementById('passcode');
+  const code = String(input && input.value || '').replace(/\D/g, '');
+  err.textContent = '';
+  if (!needOwner()) return;
+  if (!/^\d{4}$/.test(code)) {
+    err.textContent = 'Use a 4-digit passcode, such as 6666.';
+    return;
+  }
+  showStatus('Saving the passcode for ' + loc.name + '…');
+  try {
+    const res = await fetch('/api/upload-location-image', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ kind: 'table-passcode-set', location: loc.slug, passcode: code })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save the passcode.');
+    input.value = '';
+    showStatus('Passcode saved for ' + loc.name + '.');
+    await loadPasscodeState();
+  } catch (error) {
+    err.textContent = error.message;
+    showStatus('Signed in as the owner. The passcode was not saved.');
+  }
+});
 restaurantSelect.addEventListener('change', () => {
   try { sessionStorage.setItem('beseen_table_restaurant', restaurantSelect.value); } catch (e) {}
   fileInput.value = '';
@@ -384,6 +439,7 @@ restaurantSelect.addEventListener('change', () => {
   const loc = current();
   showStatus(loc ? `Signed in as the owner. Pictures go only to ${loc.name}.` : 'Choose a restaurant.');
   loadSlides().catch(error => { document.getElementById('uploadErr').textContent = error.message; });
+  loadPasscodeState();
 });
 document.getElementById('copyLink').addEventListener('click', async () => {
   const value = document.getElementById('tabletUrl').value;

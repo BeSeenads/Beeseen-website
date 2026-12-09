@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/t/:slug",
+      "destination": "/table-center.html?location=:slug"
+    },
+    {
       "source": "/",
       "destination": "/entry.html"
     }

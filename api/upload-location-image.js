@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 const TABLE_EVENT = 'table_screen_ads';
@@ -103,6 +104,7 @@ function locationPayload(location) {
 export async function GET(request) {
   const url = new URL(request.url);
   const kind = String(url.searchParams.get('kind') || '');
+  if (kind === 'table-passcode') return passcodeStatus(url.searchParams.get('location') || url.searchParams.get('restaurant') || '');
   if (kind !== 'table-screen') return json({ error: 'Not found.' }, 404);
   const supabase = db();
   if (!supabase) return json({ slides: [], location: null });
@@ -180,7 +182,80 @@ async function handleTableScreen(supabase, user, form) {
   return json({ slides, url: imageUrl, location: locationPayload(location) });
 }
 
+function passcodeDigest(value) {
+  return createHash('sha256').update('beseen-tablet:' + value).digest();
+}
+async function passcodeRows(supabase) {
+  const { data, error } = await supabase
+    .from('billing_events')
+    .select('id,details')
+    .eq('event_type', 'table_screen_passcode')
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) throw error;
+  return data || [];
+}
+function passcodeFor(rows, slug) {
+  return (rows || []).find(row => slugOf(row && row.details) === slug) || null;
+}
+async function checkTablePasscode(passcode, location) {
+  const slug = cleanSlug(location);
+  const entered = String(passcode || '').replace(/\D/g, '');
+  if (!slug) return json({ ok: false, error: 'Open this restaurant’s tablet link.' }, 400);
+  if (!/^\d{4}$/.test(entered)) return json({ ok: false, error: 'Enter the 4-digit passcode.' }, 401);
+  const supabase = db();
+  if (!supabase) return json({ error: 'Passcode check is not available.' }, 503);
+  let row;
+  try { row = passcodeFor(await passcodeRows(supabase), slug); }
+  catch { return json({ error: 'Passcode check is not available.' }, 500); }
+  const expected = row && row.details && row.details.hash;
+  if (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected)) return json({ error: 'This restaurant does not have a passcode yet.' }, 403);
+  const got = passcodeDigest(entered);
+  const want = Buffer.from(expected, 'hex');
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return json({ ok: false, error: 'Wrong passcode.' }, 401);
+  return json({ ok: true, location: slug });
+}
+async function setTablePasscode(request, body) {
+  const supabase = db();
+  if (!supabase) return json({ error: 'Passcode check is not available.' }, 503);
+  const owner = await requireOwner(request, supabase);
+  if (owner.error) return owner.error;
+  const slug = cleanSlug(body && body.location);
+  const passcode = String(body && body.passcode || '').replace(/\D/g, '');
+  if (!slug) return json({ error: 'Choose a restaurant first.' }, 400);
+  if (!/^\d{4}$/.test(passcode)) return json({ error: 'Use a 4-digit passcode.' }, 400);
+  const location = await findLocation(supabase, slug);
+  if (!location) return json({ error: 'Choose a restaurant first.' }, 400);
+  const details = { location: slug, hash: passcodeDigest(passcode).toString('hex'), updatedAt: Date.now() };
+  let existing;
+  try { existing = passcodeFor(await passcodeRows(supabase), slug); }
+  catch { return json({ error: 'Could not save the passcode.' }, 500); }
+  const write = existing
+    ? await supabase.from('billing_events').update({ details, user_id: owner.user.id }).eq('id', existing.id).eq('event_type', 'table_screen_passcode')
+    : await supabase.from('billing_events').insert({ event_type: 'table_screen_passcode', details, user_id: owner.user.id });
+  if (write.error) return json({ error: 'Could not save the passcode.' }, 500);
+  return json({ ok: true, set: true, location: locationPayload(location) });
+}
+async function passcodeStatus(location) {
+  const slug = cleanSlug(location);
+  if (!slug) return json({ set: false });
+  const supabase = db();
+  if (!supabase) return json({ set: false, location: slug });
+  try {
+    const row = passcodeFor(await passcodeRows(supabase), slug);
+    return json({ set: Boolean(row && row.details && row.details.hash), location: slug });
+  } catch {
+    return json({ error: 'Could not load the passcode.' }, 500);
+  }
+}
+
 export async function POST(request) {
+  const contentType = request.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    const body = await request.json().catch(() => null);
+    if (body && String(body.kind || '') === 'table-passcode') return checkTablePasscode(body.passcode, body.location);
+    if (body && String(body.kind || '') === 'table-passcode-set') return setTablePasscode(request, body);
+  }
   const supabase = db();
   if (!supabase) return json({ error: 'Supabase is not configured.' }, 503);
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();

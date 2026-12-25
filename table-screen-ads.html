@@ -96,7 +96,7 @@ h1{margin:0;text-align:center;font-size:24px;font-weight:650;letter-spacing:-.02
         <input id="passcode" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4-digit passcode, such as 6666" aria-label="Tablet passcode">
       </label>
       <button class="submit alt" id="savePasscode" type="button">Save passcode for this restaurant</button>
-      <p class="note" id="passcodeNote">Each restaurant has its own passcode. On the tablet, enter it, then choose Manager or Table.</p>
+      <p class="note" id="passcodeNote">Each restaurant needs its own unique passcode. On the tablet, open the shared link, enter that passcode, then choose Manager or Table.</p>
     </div>
     <div class="layout stack">
       <div class="device-col">
@@ -230,9 +230,9 @@ function reloadPreview(){
     return;
   }
   const path = tabletPath(loc);
-  link.value = new URL(path, location.origin).href;
+  link.value = new URL('/t', location.origin).href;
   const live = loc.status === 'live' && loc.visibility === 'public';
-  meta.textContent = (live ? 'Live restaurant. ' : 'Saved restaurant. ') + 'Open the tablet link on that restaurant\'s tablet. It is not listed on the public site. Pictures uploaded here play only there.';
+  meta.textContent = (live ? 'Live restaurant. ' : 'Saved restaurant. ') + 'Open the same tablet link on every device. The passcode chooses the restaurant. Pictures uploaded here play only for ' + loc.name + '.';
   frame.title = loc.name + ' table screen';
   frame.src = path + '&v=' + Date.now();
 }
@@ -396,10 +396,10 @@ async function loadPasscodeState(){
     const res = await fetch('/api/upload-location-image?kind=table-passcode&location=' + encodeURIComponent(loc.slug), { cache: 'no-store' });
     const data = await res.json().catch(() => ({}));
     note.textContent = data.set
-      ? loc.name + ' has a passcode. Enter a new 4-digit code to replace it. On the tablet, enter the passcode, then choose Manager or Table.'
-      : loc.name + ' does not have a passcode yet. Add 4 digits, such as 6666. On the tablet, enter it, then choose Manager or Table.';
+      ? loc.name + ' has a passcode. Enter a new unique 4-digit code to replace it. On the tablet, open the shared link, enter the passcode, then choose Manager or Table.'
+      : loc.name + ' does not have a passcode yet. Add 4 unique digits. On the tablet, open the shared link, enter it, then choose Manager or Table.';
   } catch (e) {
-    note.textContent = 'Each restaurant has its own passcode. On the tablet, enter it, then choose Manager or Table.';
+    note.textContent = 'Each restaurant needs its own unique passcode. On the tablet, open the shared link, enter it, then choose Manager or Table.';
   }
 }
 document.getElementById('savePasscode').addEventListener('click', async () => {

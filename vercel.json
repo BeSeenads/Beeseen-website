@@ -5,6 +5,14 @@
       "destination": "/beeseen.apk"
     },
     {
+      "source": "/t",
+      "destination": "/table-center.html"
+    },
+    {
+      "source": "/t/",
+      "destination": "/table-center.html"
+    },
+    {
       "source": "/t/:slug",
       "destination": "/table-center.html?location=:slug"
     },

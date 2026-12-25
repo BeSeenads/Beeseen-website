@@ -313,7 +313,7 @@ window.qrcode = function(){ let rows = null;
 <section id="gate" class="screen">
   <div class="powered"><small>Powered by</small><b>BeSeen</b><span class="pw-sw"></span><em>Advertising</em></div>
   <h2 class="gate-title">Passcode</h2>
-  <p class="sub">Enter this restaurant’s 4-digit passcode from the Control Center.</p>
+  <p class="sub">Enter the restaurant’s 4-digit passcode from the Control Center.</p>
   <div class="pin-dots" id="gateDots"><i></i><i></i><i></i><i></i></div>
   <p class="sub" id="gateErr"></p>
   <div class="pin-pad" id="gatePad">
@@ -1545,13 +1545,27 @@ window.qrcode = function(){ let rows = null;
     };
   }
 
-  function restaurantSlug(){
+  function cleanSlug(value){
+    return String(value || "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "").replace(/^-+|-+$/g, "").slice(0, 80);
+  }
+  function urlRestaurantSlug(){
     try{
       const params = new URLSearchParams(location.search);
       const fromQuery = params.get("location") || params.get("restaurant") || "";
       const fromPath = (location.pathname.match(/^\/t\/([^/]+)\/?$/) || [])[1] || "";
-      return String(fromQuery || fromPath).trim().toLowerCase().replace(/[^a-z0-9-]/g, "").replace(/^-+|-+$/g, "").slice(0, 80);
+      return cleanSlug(fromQuery || fromPath);
     }catch(e){ return ""; }
+  }
+  function savedRestaurantSlug(){
+    try { return cleanSlug(localStorage.getItem("beseen_tablet_location")); } catch(e) { return ""; }
+  }
+  function rememberRestaurantSlug(slug){
+    const clean = cleanSlug(slug);
+    try { if (clean) localStorage.setItem("beseen_tablet_location", clean); } catch(e) {}
+    return clean;
+  }
+  function restaurantSlug(){
+    return urlRestaurantSlug() || savedRestaurantSlug();
   }
   function cleanTable(value){
     const raw = String(value || "").trim().toUpperCase().replace(/^TABLE\s+/, "");
@@ -1768,10 +1782,12 @@ window.qrcode = function(){ let rows = null;
     paintGateDots();
     gateMessage("");
     try {
+      const payload = { kind: "table-passcode", passcode: attempt };
+      if (urlRestaurantSlug()) payload.location = urlRestaurantSlug();
       const res = await fetch("/api/upload-location-image", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kind: "table-passcode", passcode: attempt, location: restaurantSlug() })
+        body: JSON.stringify(payload)
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
@@ -1784,16 +1800,31 @@ window.qrcode = function(){ let rows = null;
         }
         return;
       }
+      const slug = rememberRestaurantSlug(data.location || urlRestaurantSlug());
+      if (!slug) {
+        gateMessage("Wrong passcode.");
+        return;
+      }
       gateFails = 0;
-      try { localStorage.setItem(unlockKey(restaurantSlug()), "1"); } catch(e) {}
-      rememberTabletToken(restaurantSlug(), data.token);
-      await continueTablet(restaurantSlug());
+      try { localStorage.setItem(unlockKey(slug), "1"); } catch(e) {}
+      rememberTabletToken(slug, data.token);
+      await continueTablet(slug);
     } catch(e) {
       gateMessage("Passcode check is not available right now.");
     }
   }
   async function bootLocationTablet(slug){
     if (tabletUnlocked(slug) && tabletToken(slug)) {
+      rememberRestaurantSlug(slug);
+      await continueTablet(slug);
+      return;
+    }
+    show("gate");
+    paintGateDots();
+  }
+  async function bootGenericTablet(){
+    const slug = savedRestaurantSlug();
+    if (slug && tabletUnlocked(slug) && tabletToken(slug)) {
       await continueTablet(slug);
       return;
     }
@@ -1913,7 +1944,7 @@ window.qrcode = function(){ let rows = null;
     mode === "manager" ? runManager() : runTable();
   }
 
-  const openedSlug = restaurantSlug();
+  const openedSlug = urlRestaurantSlug();
   const gatePad = $("#gatePad");
   if (gatePad) gatePad.addEventListener("click", (event) => {
     const button = event.target.closest("[data-k]");
@@ -1940,17 +1971,7 @@ window.qrcode = function(){ let rows = null;
   if (openedSlug) {
     bootLocationTablet(openedSlug);
   } else {
-    $("#gate").classList.add("hidden");
-    $("#pickTable").classList.add("hidden");
-    const fromHash = location.hash.replace("#","");
-    mode = (fromHash === "manager" || fromHash === "table") ? fromHash : store.get("beseen_mode");
-    if (mode && fromHash !== "demo") store.set("beseen_mode", mode);
-    window.addEventListener("hashchange", () => {
-      const h = location.hash.replace("#","");
-      if (h === "demo"){ location.reload(); return; }
-      if ((h === "manager" || h === "table") && h !== mode){ store.set("beseen_mode", h); location.reload(); }
-    });
-    start();
+    bootGenericTablet();
   }
 })();
 </script>

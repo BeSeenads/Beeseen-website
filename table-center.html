@@ -80,6 +80,7 @@
   .cmd svg{width:clamp(28px,5.4vh,44px);height:clamp(28px,5.4vh,44px);flex:none}
   .cmd .cl{font-size:clamp(14px,2.2vh,18px);font-weight:600;letter-spacing:.01em}
   .cmd .cs{font-size:12px;font-weight:600;color:var(--gold2);min-height:14px}
+  .cmd.waiting .cl,.cmd.coming .cl{font-weight:800}
   .cmd.waiting{background:rgba(216,178,92,.14);animation:glow 1.8s infinite}
   .cmd.coming{background:var(--gold);color:var(--accent-ink);border-color:var(--gold2)}
   .cmd.coming .cs{color:var(--accent-ink)}
@@ -925,6 +926,7 @@ window.qrcode = function(){ let rows = null;
         render();
       } catch(e) {}
     }
+    refreshGuestCalls = pullGuestCalls;
     if (restaurantSlug()) {
       pullGuestCalls();
       setInterval(pullGuestCalls, 4000);
@@ -1007,12 +1009,17 @@ window.qrcode = function(){ let rows = null;
     $("#payOv").addEventListener("click", e => { if (e.target.id === "payOv") closePay(); });
     $("#payHelp").onclick = () => { closePay(); sendGuestCall("bill"); };
     document.querySelectorAll(".cmd").forEach(b => b.addEventListener("click", () => {
-      if (b.dataset.kind === "bill") {
+      const kind = b.dataset.kind;
+      if (myCalls[kind]) {
+        cancelGuestCall(kind);
+        return;
+      }
+      if (kind === "bill") {
         openPay(payLinkFor() || "https://adsbeseen.com/?demo=pay-table-1");
         return;
       }
-      if (b.dataset.kind === "waiter" || b.dataset.kind === "charcoal") {
-        sendGuestCall(b.dataset.kind);
+      if (kind === "waiter" || kind === "charcoal") {
+        sendGuestCall(kind);
       }
     }));
     $("#tCancel").addEventListener("click", async () => {
@@ -1596,6 +1603,7 @@ window.qrcode = function(){ let rows = null;
   let sbClient = null;
   let serviceStarted = false;
   let refreshTableLabel = function(){};
+  let refreshGuestCalls = async function(){};
   function authStorage(){
     return {
       getItem(key){ try { return localStorage.getItem(key); } catch(e){ return null; } },
@@ -1886,18 +1894,38 @@ window.qrcode = function(){ let rows = null;
     return data;
   }
   const CALL_LABEL = { waiter: "Assistance", charcoal: "Charcoal", bill: "Check" };
+  let guestCallBusy = false;
   async function sendGuestCall(kind){
     const slug = restaurantSlug();
     const table = savedTabletTable(slug);
-    if (!slug || !table) return;
+    if (!slug || !table || guestCallBusy) return;
     const note = kind === "charcoal" ? "Coal is on the way" : kind === "bill" ? "A server is on the way with your check" : "Server is coming";
+    guestCallBusy = true;
     try {
       await tabletApi({ kind: "table-call", call: kind, location: slug, table, token: tabletToken(slug) });
       const status = $("#tStatus");
       if (status) status.textContent = note + ".";
       toast(note + ".");
+      await refreshGuestCalls();
     } catch(e) {
       toast(e.message || "Couldn't send. Try again.");
+    } finally {
+      guestCallBusy = false;
+    }
+  }
+  async function cancelGuestCall(kind){
+    const slug = restaurantSlug();
+    const table = savedTabletTable(slug);
+    if (!slug || !table || guestCallBusy) return;
+    guestCallBusy = true;
+    try {
+      await tabletApi({ kind: "table-call-clear", call: kind, location: slug, table, token: tabletToken(slug) });
+      toast("Request cancelled.");
+      await refreshGuestCalls();
+    } catch(e) {
+      toast(e.message || "Couldn't cancel. Try again.");
+    } finally {
+      guestCallBusy = false;
     }
   }
   let managerTimer = null;

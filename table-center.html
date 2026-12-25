@@ -832,6 +832,7 @@ window.qrcode = function(){ let rows = null;
     const devRef = db.doc("devices/" + id);
     let device = null;
     let myCalls = {};
+    guestCallBook = myCalls;
     let guestNote = "";
     let busy = false;
 
@@ -922,7 +923,9 @@ window.qrcode = function(){ let rows = null;
       try {
         const data = await tabletApi({ kind: "table-calls", location: slug, table, token: tabletToken(slug) });
         myCalls = {};
+        guestCallBook = myCalls;
         (data.calls || []).forEach(call => { myCalls[call.kind] = call; });
+        applyGuestCallIntent();
         render();
       } catch(e) {}
     }
@@ -934,6 +937,7 @@ window.qrcode = function(){ let rows = null;
 
     db.collection("calls").where("deviceId", "==", id).onSnapshot(qs => {
       myCalls = {};
+      guestCallBook = myCalls;
       qs.docs.forEach(d => { myCalls[d.data().kind] = d.data(); });
       render();
     }, () => {});
@@ -1010,7 +1014,7 @@ window.qrcode = function(){ let rows = null;
     $("#payHelp").onclick = () => { closePay(); sendGuestCall("bill"); };
     document.querySelectorAll(".cmd").forEach(b => b.addEventListener("click", () => {
       const kind = b.dataset.kind;
-      if (myCalls[kind]) {
+      if (guestCallOpen(kind)) {
         cancelGuestCall(kind);
         return;
       }
@@ -1025,6 +1029,7 @@ window.qrcode = function(){ let rows = null;
     $("#tCancel").addEventListener("click", async () => {
       guestNote = "";
       myCalls = {};
+      guestCallBook = myCalls;
       render();
       if (restaurantSlug()) {
         try { await tabletApi({ kind: "table-call-clear", location: restaurantSlug(), table: shownTable(), token: tabletToken(restaurantSlug()) }); }
@@ -1894,38 +1899,67 @@ window.qrcode = function(){ let rows = null;
     return data;
   }
   const CALL_LABEL = { waiter: "Assistance", charcoal: "Charcoal", bill: "Check" };
-  let guestCallBusy = false;
+  const guestCallIntent = {};
+  let guestCallPumping = false;
+  let guestCallBook = {};
+  function guestCallOpen(kind){
+    if (guestCallIntent[kind] === true) return true;
+    if (guestCallIntent[kind] === false) return false;
+    return !!guestCallBook[kind];
+  }
+  function myCallsSafe(){
+    return guestCallBook || {};
+  }
+  function applyGuestCallIntent(){
+    const calls = myCallsSafe();
+    Object.keys(guestCallIntent).forEach(kind => {
+      if (guestCallIntent[kind]) calls[kind] = calls[kind] || { kind, status: "open" };
+      else delete calls[kind];
+    });
+  }
+  function paintGuestCalls(){
+    applyGuestCallIntent();
+    refreshTableLabel();
+  }
   async function sendGuestCall(kind){
-    const slug = restaurantSlug();
-    const table = savedTabletTable(slug);
-    if (!slug || !table || guestCallBusy) return;
-    const note = kind === "charcoal" ? "Coal is on the way" : kind === "bill" ? "A server is on the way with your check" : "Server is coming";
-    guestCallBusy = true;
-    try {
-      await tabletApi({ kind: "table-call", call: kind, location: slug, table, token: tabletToken(slug) });
-      const status = $("#tStatus");
-      if (status) status.textContent = note + ".";
-      toast(note + ".");
-      await refreshGuestCalls();
-    } catch(e) {
-      toast(e.message || "Couldn't send. Try again.");
-    } finally {
-      guestCallBusy = false;
-    }
+    await setGuestCall(kind, true);
   }
   async function cancelGuestCall(kind){
+    await setGuestCall(kind, false);
+  }
+  async function setGuestCall(kind, open){
     const slug = restaurantSlug();
     const table = savedTabletTable(slug);
-    if (!slug || !table || guestCallBusy) return;
-    guestCallBusy = true;
+    if (!slug || !table) return;
+    guestCallIntent[kind] = open;
+    paintGuestCalls();
+    await pumpGuestCalls();
+  }
+  async function pumpGuestCalls(){
+    if (guestCallPumping) return;
+    guestCallPumping = true;
     try {
-      await tabletApi({ kind: "table-call-clear", call: kind, location: slug, table, token: tabletToken(slug) });
-      toast("Request cancelled.");
-      await refreshGuestCalls();
-    } catch(e) {
-      toast(e.message || "Couldn't cancel. Try again.");
+      while (Object.keys(guestCallIntent).length) {
+        const kind = Object.keys(guestCallIntent)[0];
+        const open = guestCallIntent[kind];
+        const slug = restaurantSlug();
+        const table = savedTabletTable(slug);
+        const note = kind === "charcoal" ? "Coal is on the way" : kind === "bill" ? "A server is on the way with your check" : "Server is coming";
+        try {
+          if (open) await tabletApi({ kind: "table-call", call: kind, location: slug, table, token: tabletToken(slug) });
+          else await tabletApi({ kind: "table-call-clear", call: kind, location: slug, table, token: tabletToken(slug) });
+          if (guestCallIntent[kind] !== open) continue;
+          delete guestCallIntent[kind];
+          await refreshGuestCalls();
+          toast(open ? note + "." : "Request cancelled.");
+        } catch(e) {
+          if (guestCallIntent[kind] === open) delete guestCallIntent[kind];
+          await refreshGuestCalls();
+          toast(e.message || (open ? "Couldn't send. Try again." : "Couldn't cancel. Try again."));
+        }
+      }
     } finally {
-      guestCallBusy = false;
+      guestCallPumping = false;
     }
   }
   let managerTimer = null;

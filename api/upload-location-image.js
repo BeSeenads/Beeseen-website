@@ -198,22 +198,46 @@ async function passcodeRows(supabase) {
 function passcodeFor(rows, slug) {
   return (rows || []).find(row => slugOf(row && row.details) === slug) || null;
 }
+function hashMatches(entered, expected) {
+  if (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected)) return false;
+  const got = passcodeDigest(entered);
+  const want = Buffer.from(expected, 'hex');
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+function latestPasscodes(rows) {
+  const found = [];
+  const seen = new Set();
+  for (const row of rows || []) {
+    const slug = slugOf(row && row.details);
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    found.push(row);
+  }
+  return found;
+}
 async function checkTablePasscode(passcode, location) {
   const slug = cleanSlug(location);
   const entered = String(passcode || '').replace(/\D/g, '');
-  if (!slug) return json({ ok: false, error: 'Open this restaurant’s tablet link.' }, 400);
   if (!/^\d{4}$/.test(entered)) return json({ ok: false, error: 'Enter the 4-digit passcode.' }, 401);
   const supabase = db();
   if (!supabase) return json({ error: 'Passcode check is not available.' }, 503);
-  let row;
-  try { row = passcodeFor(await passcodeRows(supabase), slug); }
+  let rows;
+  try { rows = latestPasscodes(await passcodeRows(supabase)); }
   catch { return json({ error: 'Passcode check is not available.' }, 500); }
-  const expected = row && row.details && row.details.hash;
-  if (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected)) return json({ error: 'This restaurant does not have a passcode yet.' }, 403);
-  const got = passcodeDigest(entered);
-  const want = Buffer.from(expected, 'hex');
-  if (got.length !== want.length || !timingSafeEqual(got, want)) return json({ ok: false, error: 'Wrong passcode.' }, 401);
-  return json({ ok: true, location: slug, token: issueTabletToken(slug) });
+  if (slug) {
+    const row = passcodeFor(rows, slug);
+    const expected = row && row.details && row.details.hash;
+    if (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected)) return json({ error: 'This restaurant does not have a passcode yet.' }, 403);
+    if (!hashMatches(entered, expected)) return json({ ok: false, error: 'Wrong passcode.' }, 401);
+    return json({ ok: true, location: slug, token: issueTabletToken(slug) });
+  }
+  const matches = rows
+    .filter(row => hashMatches(entered, row && row.details && row.details.hash))
+    .map(row => slugOf(row.details))
+    .filter(Boolean);
+  if (matches.length === 1) return json({ ok: true, location: matches[0], token: issueTabletToken(matches[0]) });
+  if (matches.length > 1) return json({ ok: false, error: 'This passcode matches more than one restaurant. Set a unique passcode in the Control Center.' }, 409);
+  return json({ ok: false, error: 'Wrong passcode.' }, 401);
 }
 const CALL_KINDS = new Set(['waiter', 'charcoal', 'bill']);
 const CALL_EVENT = 'table_screen_call';
@@ -342,10 +366,14 @@ async function setTablePasscode(request, body) {
   if (!/^\d{4}$/.test(passcode)) return json({ error: 'Use a 4-digit passcode.' }, 400);
   const location = await findLocation(supabase, slug);
   if (!location) return json({ error: 'Choose a restaurant first.' }, 400);
-  const details = { location: slug, hash: passcodeDigest(passcode).toString('hex'), updatedAt: Date.now() };
-  let existing;
-  try { existing = passcodeFor(await passcodeRows(supabase), slug); }
+  const hash = passcodeDigest(passcode).toString('hex');
+  const details = { location: slug, hash, updatedAt: Date.now() };
+  let rows;
+  try { rows = latestPasscodes(await passcodeRows(supabase)); }
   catch { return json({ error: 'Could not save the passcode.' }, 500); }
+  const taken = rows.find(row => slugOf(row && row.details) !== slug && row && row.details && row.details.hash === hash);
+  if (taken) return json({ error: 'That passcode is already used by another restaurant. Choose a different 4-digit code.' }, 409);
+  const existing = passcodeFor(rows, slug);
   const write = existing
     ? await supabase.from('billing_events').update({ details, user_id: owner.user.id }).eq('id', existing.id).eq('event_type', 'table_screen_passcode')
     : await supabase.from('billing_events').insert({ event_type: 'table_screen_passcode', details, user_id: owner.user.id });

@@ -1827,7 +1827,7 @@ window.qrcode = function(){ let rows = null;
       gateFails = 0;
       try { localStorage.setItem(unlockKey(slug), "1"); } catch(e) {}
       rememberTabletToken(slug, data.token);
-      await continueTablet(slug);
+      await showRoleChoice(slug);
     } catch(e) {
       gateMessage("Passcode check is not available right now.");
     }

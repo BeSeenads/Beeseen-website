@@ -23,7 +23,7 @@
         },
         {
           "key": "Content-Disposition",
-          "value": "attachment; filename="BeSeen.apk""
+          "value": "attachment; filename=\"BeSeen.apk\""
         },
         {
           "key": "Cache-Control",

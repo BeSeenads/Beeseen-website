@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 const TABLE_EVENT = 'table_screen_ads';
@@ -213,7 +213,123 @@ async function checkTablePasscode(passcode, location) {
   const got = passcodeDigest(entered);
   const want = Buffer.from(expected, 'hex');
   if (got.length !== want.length || !timingSafeEqual(got, want)) return json({ ok: false, error: 'Wrong passcode.' }, 401);
-  return json({ ok: true, location: slug });
+  return json({ ok: true, location: slug, token: issueTabletToken(slug) });
+}
+const CALL_KINDS = new Set(['waiter', 'charcoal', 'bill']);
+const CALL_EVENT = 'table_screen_call';
+function tabletSecret() {
+  return String(process.env.SUPABASE_SECRET_KEY || '');
+}
+function issueTabletToken(slug) {
+  const exp = Date.now() + 30 * 24 * 60 * 60 * 1000;
+  const payload = `${slug}.${exp}`;
+  const sig = createHmac('sha256', tabletSecret()).update(`beseen-tablet-session:${payload}`).digest('hex');
+  return `${payload}.${sig}`;
+}
+function readTabletToken(token, slug) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3 || parts[0] !== slug || !tabletSecret()) return false;
+  const exp = Number(parts[1]);
+  if (!Number.isFinite(exp) || exp < Date.now()) return false;
+  const payload = `${parts[0]}.${parts[1]}`;
+  const expected = createHmac('sha256', tabletSecret()).update(`beseen-tablet-session:${payload}`).digest();
+  let got;
+  try { got = Buffer.from(parts[2], 'hex'); } catch { return false; }
+  return got.length === expected.length && timingSafeEqual(got, expected);
+}
+function cleanTable(value) {
+  const raw = String(value || '').trim().toUpperCase().replace(/^TABLE\s+/, '');
+  if (!/^[0-9]{1,4}[A-Z]?$/.test(raw)) return '';
+  const trimmed = raw.replace(/^0+(?=\d)/, '');
+  return /^0/.test(trimmed) ? '' : trimmed;
+}
+function callPayload(row) {
+  const details = row && row.details || {};
+  return {
+    id: row.id,
+    location: details.location || '',
+    table: details.table || '',
+    kind: details.kind || '',
+    status: details.status || 'open',
+    updatedAt: details.updatedAt || 0
+  };
+}
+async function callRows(supabase, slug) {
+  const { data, error } = await supabase
+    .from('billing_events')
+    .select('id,details')
+    .eq('event_type', CALL_EVENT)
+    .order('created_at', { ascending: false })
+    .limit(400);
+  if (error) throw error;
+  return (data || []).filter(row => slugOf(row && row.details) === slug);
+}
+async function requireTablet(location, token) {
+  const slug = cleanSlug(location);
+  if (!slug) return { error: json({ error: 'Open this restaurant’s tablet link.' }, 400) };
+  if (!readTabletToken(token, slug)) return { error: json({ error: 'Enter the restaurant passcode again.' }, 401) };
+  const supabase = db();
+  if (!supabase) return { error: json({ error: 'Table requests are not available.' }, 503) };
+  return { slug, supabase };
+}
+async function listTableCalls(location, token, table) {
+  const auth = await requireTablet(location, token);
+  if (auth.error) return auth.error;
+  try {
+    const wanted = cleanTable(table);
+    const calls = (await callRows(auth.supabase, auth.slug))
+      .map(callPayload)
+      .filter(call => call.status === 'open' && (!wanted || call.table === wanted));
+    return json({ calls, location: auth.slug });
+  } catch {
+    return json({ error: 'Could not load table requests.' }, 500);
+  }
+}
+async function saveTableCall(body) {
+  const auth = await requireTablet(body && body.location, body && body.token);
+  if (auth.error) return auth.error;
+  const table = cleanTable(body && body.table);
+  const kind = String(body && body.call || '');
+  if (!table) return json({ error: 'Choose a table first.' }, 400);
+  if (!CALL_KINDS.has(kind)) return json({ error: 'Unknown table request.' }, 400);
+  const details = { location: auth.slug, table, kind, status: 'open', updatedAt: Date.now() };
+  try {
+    const existing = (await callRows(auth.supabase, auth.slug)).find(row => {
+      const call = callPayload(row);
+      return call.table === table && call.kind === kind;
+    });
+    const write = existing
+      ? await auth.supabase.from('billing_events').update({ details }).eq('id', existing.id).eq('event_type', CALL_EVENT)
+      : await auth.supabase.from('billing_events').insert({ event_type: CALL_EVENT, details });
+    if (write.error) return json({ error: 'Could not send the request.' }, 500);
+    return json({ ok: true, call: { location: auth.slug, table, kind, status: 'open' } });
+  } catch {
+    return json({ error: 'Could not send the request.' }, 500);
+  }
+}
+async function closeTableCalls(body, onlyKind) {
+  const auth = await requireTablet(body && body.location, body && body.token);
+  if (auth.error) return auth.error;
+  const table = cleanTable(body && body.table);
+  const id = String(body && body.id || '');
+  try {
+    const rows = await callRows(auth.supabase, auth.slug);
+    const targets = rows.filter(row => {
+      const call = callPayload(row);
+      if (call.status !== 'open') return false;
+      if (id) return call.id === id;
+      if (!table) return false;
+      return call.table === table && (!onlyKind || call.kind === onlyKind);
+    });
+    for (const row of targets) {
+      const details = { ...(row.details || {}), status: 'done', updatedAt: Date.now() };
+      const write = await auth.supabase.from('billing_events').update({ details }).eq('id', row.id).eq('event_type', CALL_EVENT);
+      if (write.error) return json({ error: 'Could not update the request.' }, 500);
+    }
+    return json({ ok: true, closed: targets.length });
+  } catch {
+    return json({ error: 'Could not update the request.' }, 500);
+  }
 }
 async function setTablePasscode(request, body) {
   const supabase = db();
@@ -255,6 +371,10 @@ export async function POST(request) {
     const body = await request.json().catch(() => null);
     if (body && String(body.kind || '') === 'table-passcode') return checkTablePasscode(body.passcode, body.location);
     if (body && String(body.kind || '') === 'table-passcode-set') return setTablePasscode(request, body);
+    if (body && String(body.kind || '') === 'table-calls') return listTableCalls(body.location, body.token, body.table);
+    if (body && String(body.kind || '') === 'table-call') return saveTableCall(body);
+    if (body && String(body.kind || '') === 'table-call-done') return closeTableCalls(body);
+    if (body && String(body.kind || '') === 'table-call-clear') return closeTableCalls(body);
   }
   const supabase = db();
   if (!supabase) return json({ error: 'Supabase is not configured.' }, 503);

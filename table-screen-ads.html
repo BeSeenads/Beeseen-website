@@ -97,6 +97,20 @@ h1{margin:0;text-align:center;font-size:24px;font-weight:650;letter-spacing:-.02
       </label>
       <button class="submit alt" id="savePasscode" type="button">Save passcode for this restaurant</button>
       <p class="note" id="passcodeNote">Each restaurant needs its own unique passcode. On the tablet, open the shared link, enter that passcode, then choose Manager or Table.</p>
+      <label class="field">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="5" width="17" height="14" rx="2"></rect><path d="M8 12h8"></path></svg>
+        <select id="consoleUser" aria-label="Ad console user"></select>
+      </label>
+      <button class="submit alt" id="linkConsole" type="button">Use this ad console user on the tablet</button>
+      <button class="submit alt hidden" id="unlinkConsole" type="button">Stop using the ad console pictures</button>
+      <div class="stack hidden" id="consoleConnect">
+        <img id="consoleCaptcha" alt="Calculation check" style="width:100%;max-width:280px;border-radius:10px;background:#fff">
+        <label class="field">
+          <input id="consoleCode" inputmode="numeric" autocomplete="off" placeholder="Calculation result" aria-label="Calculation result">
+        </label>
+        <button class="submit" id="consoleConnectBtn" type="button">Connect the ad console</button>
+      </div>
+      <p class="note" id="consoleNote">Pictures released on the ad console can play on this restaurant's tablet. Upload and release them there, then link that console user here.</p>
     </div>
     <div class="layout stack">
       <div class="device-col">
@@ -288,6 +302,7 @@ async function loadRestaurants(){
   reloadPreview();
 }
 
+let slideSource = 'upload';
 function renderSlides(slides){
   const box = document.getElementById('slides');
   const loc = current();
@@ -297,19 +312,20 @@ function renderSlides(slides){
     return;
   }
   if (!list.length) {
-    box.innerHTML = `<p class="note">No picture yet for ${esc(loc.name)}. The tablet keeps its built-in ads until you submit one.</p>`;
+    box.innerHTML = `<p class="note">No picture yet for ${esc(loc.name)}. The tablet keeps its built-in ads until a picture is linked or submitted.</p>`;
     return;
   }
   box.innerHTML = list.map((slide, index) => {
     const state = list.length === 1 ? 'On the table screen' : (index === 0 ? 'Plays first' : 'In the rotation');
     const wait = list.length > 1 && index > 0 ? ' wait' : '';
+    const remove = slideSource === 'console' ? '' : `<button class="remove" type="button" data-remove="${esc(slide.image)}">Remove</button>`;
     return `<article class="slide">
       <img src="${esc(slide.image)}" alt="Table screen ad ${index + 1}">
       <div class="meta">
         <strong>Picture ${index + 1}</strong>
         <span class="tag${wait}">${state}</span>
         <div class="note">${esc(slide.secs || 6)} seconds</div>
-        <button class="remove" type="button" data-remove="${esc(slide.image)}">Remove</button>
+        ${remove}
       </div>
     </article>`;
   }).join('');
@@ -322,6 +338,7 @@ async function loadSlides(){
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Could not load the current pictures.');
   if (data.location && data.location.slug && data.location.slug !== slug) throw new Error('Could not load this restaurant\'s pictures.');
+  slideSource = data.source === 'console' ? 'console' : 'upload';
   renderSlides(data.slides);
 }
 
@@ -430,6 +447,138 @@ document.getElementById('savePasscode').addEventListener('click', async () => {
     showStatus('Signed in as the owner. The passcode was not saved.');
   }
 });
+let consoleCaptchaId = '';
+function setConsoleConnect(show, image){
+  const box = document.getElementById('consoleConnect');
+  const img = document.getElementById('consoleCaptcha');
+  box.classList.toggle('hidden', !show);
+  if (img && image) img.src = image;
+}
+async function loadConsoleCaptcha(){
+  const res = await fetch('/api/analytics?scope=devices&captcha=1', {
+    cache: 'no-store',
+    headers: { authorization: 'Bearer ' + session.access_token }
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Could not load the calculation.');
+  consoleCaptchaId = String(data.captchaId || '');
+  setConsoleConnect(true, data.captchaImage || '');
+  document.getElementById('consoleNote').textContent = data.message || 'Type the calculation to connect the ad console.';
+}
+async function loadConsoleStatus(){
+  const loc = current();
+  const note = document.getElementById('consoleNote');
+  const select = document.getElementById('consoleUser');
+  const unlink = document.getElementById('unlinkConsole');
+  if (!loc || !session) return;
+  note.textContent = 'Checking the ad console for ' + loc.name + '…';
+  const res = await fetch('/api/upload-location-image', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + session.access_token },
+    body: JSON.stringify({ kind: 'table-console-status', location: loc.slug })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Could not check the ad console.');
+  const users = Array.isArray(data.users) ? data.users : [];
+  select.innerHTML = users.length
+    ? users.map(user => `<option value="${esc(user.id)}">${esc(user.username)} · ${esc(user.ads)} ads</option>`).join('')
+    : '<option value="">No ad console users loaded</option>';
+  if (data.linked && data.linked.userId) select.value = data.linked.userId;
+  unlink.classList.toggle('hidden', !(data.linked && data.linked.userId));
+  if (data.needsCaptcha || data.configured === false) {
+    if (data.configured === false) {
+      setConsoleConnect(false);
+      note.textContent = data.message || 'The ad console login is not configured.';
+      return;
+    }
+    await loadConsoleCaptcha();
+    return;
+  }
+  setConsoleConnect(false);
+  if (data.linked && data.linked.username) {
+    const count = Array.isArray(data.slides) ? data.slides.length : 0;
+    note.textContent = count
+      ? loc.name + ' is using pictures from ad console user ' + data.linked.username + '. Upload and release new pictures there and this tablet picks them up.'
+      : loc.name + ' is linked to ' + data.linked.username + ', but that user has no showing pictures yet. Release the pictures on the ad console.';
+  } else {
+    note.textContent = data.message || 'Choose the ad console user whose released pictures should play for ' + loc.name + '.';
+  }
+}
+document.getElementById('linkConsole').addEventListener('click', async () => {
+  const loc = current();
+  const err = document.getElementById('uploadErr');
+  const userId = document.getElementById('consoleUser').value;
+  err.textContent = '';
+  if (!needOwner()) return;
+  if (!userId) { err.textContent = 'Choose an ad console user first.'; return; }
+  showStatus('Linking ad console pictures to ' + loc.name + '…');
+  try {
+    const res = await fetch('/api/upload-location-image', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ kind: 'table-console-link', location: loc.slug, userId })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not link those pictures.');
+    await loadConsoleStatus();
+    await loadSlides();
+    reloadPreview();
+    showStatus((data.slides || []).length
+      ? loc.name + ' is now playing the ad console pictures.'
+      : loc.name + ' is linked. Release pictures for that user on the ad console.');
+  } catch (error) {
+    err.textContent = error.message;
+    showStatus('Signed in as the owner. The ad console pictures were not linked.');
+  }
+});
+document.getElementById('unlinkConsole').addEventListener('click', async () => {
+  const loc = current();
+  const err = document.getElementById('uploadErr');
+  err.textContent = '';
+  if (!needOwner()) return;
+  try {
+    const res = await fetch('/api/upload-location-image', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ kind: 'table-console-link', location: loc.slug, userId: '' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || 'Could not unlink the ad console.');
+    await loadConsoleStatus();
+    await loadSlides();
+    reloadPreview();
+    showStatus(loc.name + ' is back to pictures uploaded on this page.');
+  } catch (error) {
+    err.textContent = error.message;
+  }
+});
+document.getElementById('consoleConnectBtn').addEventListener('click', async () => {
+  const err = document.getElementById('uploadErr');
+  const code = String(document.getElementById('consoleCode').value || '').trim();
+  err.textContent = '';
+  if (!needOwner()) return;
+  if (!consoleCaptchaId || !code) { err.textContent = 'Type the calculation result.'; return; }
+  try {
+    const res = await fetch('/api/analytics', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ event: 'device_connect', captchaId: consoleCaptchaId, code })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || data.message || 'The calculation did not match.');
+    document.getElementById('consoleCode').value = '';
+    if (data.needsCaptcha) {
+      consoleCaptchaId = String(data.captchaId || '');
+      setConsoleConnect(true, data.captchaImage || '');
+      document.getElementById('consoleNote').textContent = data.message || 'Type the new calculation.';
+      return;
+    }
+    await loadConsoleStatus();
+    showStatus('Ad console connected. Choose the user whose pictures should play.');
+  } catch (error) {
+    err.textContent = error.message;
+  }
+});
 restaurantSelect.addEventListener('change', () => {
   try { sessionStorage.setItem('beseen_table_restaurant', restaurantSelect.value); } catch (e) {}
   fileInput.value = '';
@@ -440,6 +589,7 @@ restaurantSelect.addEventListener('change', () => {
   showStatus(loc ? `Signed in as the owner. Pictures go only to ${loc.name}.` : 'Choose a restaurant.');
   loadSlides().catch(error => { document.getElementById('uploadErr').textContent = error.message; });
   loadPasscodeState();
+  loadConsoleStatus().catch(error => { document.getElementById('consoleNote').textContent = error.message; });
 });
 document.getElementById('copyLink').addEventListener('click', async () => {
   const value = document.getElementById('tabletUrl').value;
@@ -456,6 +606,7 @@ document.getElementById('copyLink').addEventListener('click', async () => {
 document.getElementById('refreshBtn').addEventListener('click', () => {
   reloadPreview();
   loadSlides().catch(error => { document.getElementById('uploadErr').textContent = error.message; });
+  loadConsoleStatus().catch(error => { document.getElementById('consoleNote').textContent = error.message; });
 });
 document.getElementById('clearBtn').addEventListener('click', async () => {
   const loc = current();
@@ -527,6 +678,7 @@ document.getElementById('signInBtn').addEventListener('click', async () => {
     showStatus(loc ? `Signed in as the owner. Pictures go only to ${loc.name}.` : 'Signed in as the owner. Add a restaurant under Locations & Devices.');
     await loadSlides();
     await loadPasscodeState();
+    await loadConsoleStatus();
   } catch (error) {
     if (error.message === 'offline') {
       showStatus('This preview can open the page, but choosing a restaurant and uploading need the live site. Open Control Center, then Table screen, and sign in with the owner account.');

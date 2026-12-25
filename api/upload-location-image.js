@@ -1,7 +1,9 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { adsConsoleClear, adsConsoleGet, adsConsoleReady, adsConsoleSession } from '../lib/ads-devices.js';
 
 const TABLE_EVENT = 'table_screen_ads';
+const CONSOLE_EVENT = 'table_screen_console';
 const TABLE_PREFIX = 'table-center/';
 const LEGACY_LOCATION = 'exclusive';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -100,6 +102,223 @@ function storagePath(url) {
 function locationPayload(location) {
   return { slug: location.slug, name: location.name, city: location.city || '' };
 }
+function consoleImageOk(url) {
+  if (typeof url !== 'string' || url.length < 12 || url.length > 800) return false;
+  if (!/^https:\/\/[^\s"'<>\\]+$/.test(url)) return false;
+  const path = url.split('?')[0].toLowerCase();
+  return !/\.(mp4|mov|m4v|webm)$/.test(path);
+}
+function consoleSecs(value) {
+  const n = Number(value);
+  if (n >= 18) return 20;
+  if (n >= 10) return 12;
+  return 6;
+}
+function adIsShowing(ad) {
+  const display = ad && ad.display;
+  return !(display === 0 || display === '0' || display === false);
+}
+function slidesFromAds(ads) {
+  const slides = [];
+  const seen = new Set();
+  const list = (Array.isArray(ads) ? ads : []).slice().sort((a, b) => Number(a?.orders || 0) - Number(b?.orders || 0));
+  for (const ad of list) {
+    if (!adIsShowing(ad)) continue;
+    const mats = Array.isArray(ad?.mat_data) ? ad.mat_data : [];
+    for (const mat of mats) {
+      const url = typeof mat === 'string' ? mat : String(mat?.maturl || mat?.url || '');
+      if (!consoleImageOk(url) || seen.has(url)) continue;
+      seen.add(url);
+      slides.push(slideFrom(url, consoleSecs(ad?.vtime || mat?.vtime)));
+      if (slides.length >= 30) return slides;
+    }
+  }
+  return slides;
+}
+function rowsOf(payload) {
+  if (Array.isArray(payload?.data?.data)) return payload.data.data;
+  if (Array.isArray(payload?.data)) return payload.data;
+  return [];
+}
+async function readConsoleLink(supabase, location) {
+  const { data, error } = await supabase
+    .from('billing_events')
+    .select('id,details,created_at,user_id')
+    .eq('event_type', CONSOLE_EVENT)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) throw error;
+  const row = (data || []).find(item => cleanSlug(item?.details?.location) === location) || null;
+  return row;
+}
+async function writeConsoleLink(supabase, row, details, userId) {
+  const write = row?.id
+    ? await supabase.from('billing_events').update({ details, user_id: userId, created_at: new Date().toISOString() }).eq('id', row.id).eq('event_type', CONSOLE_EVENT)
+    : await supabase.from('billing_events').insert({ event_type: CONSOLE_EVENT, details, user_id: userId });
+  if (write.error) throw write.error;
+}
+const consoleSlideCache = new Map();
+async function fetchConsoleAds(session, userId, teamId) {
+  const ads = [];
+  let page = 1;
+  let total = 0;
+  do {
+    const result = await adsConsoleGet(session, 'mat/adlist', {
+      page,
+      pageSize: 50,
+      user_id: userId,
+      team_id: teamId || 1
+    });
+    const code = Number(result.payload?.code);
+    if (result.status === 401 || code === 401) return { unauthorized: true };
+    if (code !== 200) return { error: String(result.payload?.message || 'The ad console could not load pictures.').slice(0, 180) };
+    const batch = rowsOf(result.payload);
+    total = Number(result.payload?.data?.total || batch.length);
+    ads.push(...batch);
+    if (!batch.length) break;
+    page += 1;
+  } while (ads.length < total && page <= 10);
+  return { slides: slidesFromAds(ads) };
+}
+async function listConsoleUsers(session) {
+  const users = [];
+  let page = 1;
+  let total = 0;
+  do {
+    const result = await adsConsoleGet(session, 'mat/aduserlist', { page, pageSize: 50, username: '' });
+    const code = Number(result.payload?.code);
+    if (result.status === 401 || code === 401) return { unauthorized: true };
+    if (code !== 200) return { error: String(result.payload?.message || 'The ad console could not load users.').slice(0, 180) };
+    const batch = rowsOf(result.payload);
+    total = Number(result.payload?.data?.total || batch.length);
+    for (const user of batch) {
+      const id = String(user?.id || '').trim();
+      const username = String(user?.username || '').trim();
+      if (!id || !username) continue;
+      users.push({
+        id,
+        username,
+        teamId: Number(user?.team_id || 1) || 1,
+        ads: Number(user?.ad_num || 0) || 0
+      });
+    }
+    if (!batch.length) break;
+    page += 1;
+  } while (users.length < total && page <= 10);
+  users.sort((a, b) => a.username.localeCompare(b.username, undefined, { sensitivity: 'base' }));
+  return { users };
+}
+async function consoleSlidesFor(supabase, location) {
+  const link = await readConsoleLink(supabase, location);
+  const details = link?.details || {};
+  const userId = String(details.userId || '').trim();
+  if (!userId) return { linked: false, slides: [] };
+  const cached = consoleSlideCache.get(location);
+  if (cached && cached.until > Date.now()) return { linked: true, slides: cached.slides, username: details.username || '' };
+  const savedSlides = (Array.isArray(details.slides) ? details.slides : [])
+    .map(slide => slideFrom(slide && slide.image, slide && slide.secs))
+    .filter(slide => consoleImageOk(slide.image))
+    .slice(0, 30);
+  if (!adsConsoleReady()) return { linked: true, slides: savedSlides, username: details.username || '', message: 'The ad console login is not configured.' };
+  const session = await adsConsoleSession(supabase);
+  if (!session) return { linked: true, slides: savedSlides, username: details.username || '', needsCaptcha: true };
+  try {
+    const fetched = await fetchConsoleAds(session, userId, details.teamId || 1);
+    if (fetched.unauthorized) {
+      await adsConsoleClear(supabase);
+      return { linked: true, slides: savedSlides, username: details.username || '', needsCaptcha: true };
+    }
+    if (fetched.error) return { linked: true, slides: savedSlides, username: details.username || '', message: fetched.error };
+    const slides = fetched.slides || [];
+    consoleSlideCache.set(location, { slides, until: Date.now() + 25000 });
+    if (JSON.stringify(slides.map(slide => slide.image)) !== JSON.stringify((details.slides || []).map(slide => slide.image))) {
+      await writeConsoleLink(supabase, link, { ...details, slides, updatedAt: Date.now() }, link.user_id || null).catch(() => {});
+    }
+    return { linked: true, slides, username: details.username || '' };
+  } catch (error) {
+    console.error('console ads read failed', error?.name || 'error');
+    return { linked: true, slides: savedSlides, username: details.username || '', message: 'The ad console did not respond.' };
+  }
+}
+async function consoleStatus(request, body) {
+  const supabase = db();
+  if (!supabase) return json({ error: 'Supabase is not configured.' }, 503);
+  const owner = await requireOwner(request, supabase);
+  if (owner.error) return owner.error;
+  const location = await findLocation(supabase, cleanSlug(body?.location || ''));
+  if (!location) return json({ error: 'Choose a restaurant first.' }, 400);
+  const link = await readConsoleLink(supabase, location.slug);
+  const linked = link?.details?.userId ? { userId: String(link.details.userId), username: String(link.details.username || '') } : null;
+  if (!adsConsoleReady()) {
+    return json({ configured: false, linked, users: [], location: locationPayload(location), message: 'Add the ad console login in the site settings, then redeploy.' });
+  }
+  const session = await adsConsoleSession(supabase);
+  if (!session) {
+    return json({ configured: true, needsCaptcha: true, linked, users: [], location: locationPayload(location), message: 'Type the calculation from Device Network, or connect it here, to read the ad console pictures.' });
+  }
+  try {
+    const listed = await listConsoleUsers(session);
+    if (listed.unauthorized) {
+      await adsConsoleClear(supabase);
+      return json({ configured: true, needsCaptcha: true, linked, users: [], location: locationPayload(location), message: 'The ad console sign-in expired. Type the calculation again.' });
+    }
+    if (listed.error) return json({ configured: true, linked, users: [], location: locationPayload(location), message: listed.error });
+    const current = await consoleSlidesFor(supabase, location.slug);
+    return json({
+      configured: true,
+      needsCaptcha: Boolean(current.needsCaptcha),
+      linked,
+      users: listed.users,
+      slides: current.slides || [],
+      location: locationPayload(location),
+      message: current.message || ''
+    });
+  } catch (error) {
+    console.error('console user list failed', error?.name || 'error');
+    return json({ configured: true, linked, users: [], location: locationPayload(location), message: 'The ad console did not respond.' });
+  }
+}
+async function saveConsoleLink(request, body) {
+  const supabase = db();
+  if (!supabase) return json({ error: 'Supabase is not configured.' }, 503);
+  const owner = await requireOwner(request, supabase);
+  if (owner.error) return owner.error;
+  const location = await findLocation(supabase, cleanSlug(body?.location || ''));
+  if (!location) return json({ error: 'Choose a restaurant first.' }, 400);
+  const userId = String(body?.userId || '').trim().slice(0, 40);
+  const existing = await readConsoleLink(supabase, location.slug);
+  if (!userId) {
+    if (existing?.id) await supabase.from('billing_events').delete().eq('id', existing.id).eq('event_type', CONSOLE_EVENT);
+    consoleSlideCache.delete(location.slug);
+    return json({ ok: true, linked: null, location: locationPayload(location) });
+  }
+  const session = await adsConsoleSession(supabase);
+  if (!session) return json({ error: 'Connect the ad console first.', needsCaptcha: true }, 409);
+  const listed = await listConsoleUsers(session);
+  if (listed.unauthorized) {
+    await adsConsoleClear(supabase);
+    return json({ error: 'The ad console sign-in expired. Type the calculation again.', needsCaptcha: true }, 409);
+  }
+  const user = (listed.users || []).find(item => item.id === userId);
+  if (!user) return json({ error: 'That ad console user was not found.' }, 400);
+  const fetched = await fetchConsoleAds(session, user.id, user.teamId);
+  if (fetched.unauthorized) {
+    await adsConsoleClear(supabase);
+    return json({ error: 'The ad console sign-in expired. Type the calculation again.', needsCaptcha: true }, 409);
+  }
+  if (fetched.error) return json({ error: fetched.error }, 502);
+  const details = {
+    location: location.slug,
+    userId: user.id,
+    username: user.username,
+    teamId: user.teamId,
+    slides: fetched.slides || [],
+    updatedAt: Date.now()
+  };
+  await writeConsoleLink(supabase, existing, details, owner.user.id);
+  consoleSlideCache.set(location.slug, { slides: details.slides, until: Date.now() + 25000 });
+  return json({ ok: true, linked: { userId: user.id, username: user.username }, slides: details.slides, location: locationPayload(location) });
+}
 
 export async function GET(request) {
   const url = new URL(request.url);
@@ -114,7 +333,14 @@ export async function GET(request) {
     const location = await findLocation(supabase, slug);
     if (!location) return json({ slides: [], location: null });
     const saved = await readTableAds(supabase, location.slug);
-    return json({ slides: saved.slides, location: locationPayload(location) });
+    const linked = await consoleSlidesFor(supabase, location.slug);
+    const slides = linked.linked && linked.slides.length ? linked.slides : saved.slides;
+    return json({
+      slides,
+      location: locationPayload(location),
+      source: linked.linked && linked.slides.length ? 'console' : 'upload',
+      consoleUser: linked.username || ''
+    });
   } catch (error) {
     console.error('table screen ads read failed', error?.code || 'error');
     return json({ error: 'Could not load the table screen ads.' }, 500);
@@ -407,6 +633,8 @@ export async function POST(request) {
       if (onlyKind && !CALL_KINDS.has(onlyKind)) return json({ error: 'Unknown table request.' }, 400);
       return closeTableCalls(body, onlyKind || undefined);
     }
+    if (body && String(body.kind || '') === 'table-console-status') return consoleStatus(request, body);
+    if (body && String(body.kind || '') === 'table-console-link') return saveConsoleLink(request, body);
   }
   const supabase = db();
   if (!supabase) return json({ error: 'Supabase is not configured.' }, 503);

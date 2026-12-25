@@ -526,6 +526,7 @@ document.getElementById('signInBtn').addEventListener('click', async () => {
     const loc = current();
     showStatus(loc ? `Signed in as the owner. Pictures go only to ${loc.name}.` : 'Signed in as the owner. Add a restaurant under Locations & Devices.');
     await loadSlides();
+    await loadPasscodeState();
   } catch (error) {
     if (error.message === 'offline') {
       showStatus('This preview can open the page, but choosing a restaurant and uploading need the live site. Open Control Center, then Table screen, and sign in with the owner account.');

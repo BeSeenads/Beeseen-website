@@ -124,7 +124,9 @@
   .slide .sbg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;z-index:0}
   .slide.img-only .sbg{object-fit:cover;object-position:center;inset:0;width:100%;height:100%}
   .ad:has(.slide.img-only.on)::before{display:none}
-  #gate,#pickTable{width:800px;height:1280px;align-items:center;justify-content:center;text-align:center;padding:48px 40px;gap:16px;background:#05080f}
+  #gate,#pickTable,#pickRole,#managerHome{width:800px;height:1280px;align-items:center;justify-content:center;text-align:center;padding:48px 40px;gap:16px;background:#05080f}
+  #pickRole .choices{max-width:640px}
+  #managerHome .btn{max-width:420px}
   .gate-title{margin:0;font-family:var(--serif);font-size:48px;font-weight:700;color:var(--gold)}
   .gate-card{width:100%;max-width:480px;display:flex;flex-direction:column;gap:12px}
   .gate-card input{width:100%;background:#0b111d;border:1px solid var(--line);border-radius:12px;color:var(--text);font:inherit;font-size:18px;padding:14px 16px;-webkit-user-select:text;user-select:text}
@@ -304,14 +306,33 @@ window.qrcode = function(){ let rows = null;
 
 <section id="gate" class="screen">
   <div class="powered"><small>Powered by</small><b>BeSeen</b><span class="pw-sw"></span><em>Advertising</em></div>
-  <h2 class="gate-title">Sign in</h2>
-  <p class="sub">Use your BeSeen owner or staff account. This tablet opens the table screen after you sign in.</p>
-  <form id="gateForm" class="gate-card">
-    <input id="gateEmail" type="email" autocomplete="username" placeholder="Email" required>
-    <input id="gatePassword" type="password" autocomplete="current-password" placeholder="Password" required>
-    <button class="btn primary" id="gateBtn" type="submit">Sign in</button>
-    <p class="sub" id="gateErr"></p>
-  </form>
+  <h2 class="gate-title">Passcode</h2>
+  <p class="sub">Enter this restaurant’s 4-digit passcode from the Control Center.</p>
+  <div class="pin-dots" id="gateDots"><i></i><i></i><i></i><i></i></div>
+  <p class="sub" id="gateErr"></p>
+  <div class="pin-pad" id="gatePad">
+    <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+    <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+    <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+    <button type="button" class="k-sm" data-k="c">Clear</button><button type="button" data-k="0">0</button><button type="button" class="k-sm" data-k="b">Delete</button>
+  </div>
+</section>
+
+<section id="pickRole" class="screen hidden">
+  <div class="powered"><small>Powered by</small><b>BeSeen</b><span class="pw-sw"></span><em>Advertising</em></div>
+  <h2 class="gate-title">This device</h2>
+  <p class="sub" id="roleHint">Choose whether this tablet is the manager or a table.</p>
+  <div class="choices">
+    <button class="choice" id="roleManager" type="button"><div class="ic">☰</div><h3>Manager</h3><p>The iPad that runs this restaurant.</p></button>
+    <button class="choice" id="roleTable" type="button"><div class="ic">▣</div><h3>Table</h3><p>A guest screen at one table.</p></button>
+  </div>
+</section>
+
+<section id="managerHome" class="screen hidden">
+  <div class="powered"><small>Powered by</small><b>BeSeen</b><span class="pw-sw"></span><em>Advertising</em></div>
+  <h2 class="gate-title" id="managerTitle">Manager</h2>
+  <p class="sub" id="managerBody">This iPad is the manager for this restaurant.</p>
+  <button class="btn" id="managerAsTable" type="button">Use this device as a table instead</button>
 </section>
 
 <section id="pickTable" class="screen hidden">
@@ -678,7 +699,8 @@ window.qrcode = function(){ let rows = null;
       <div class="row" style="justify-content:stretch;flex-direction:column">
         <button class="btn primary" id="fsBtn">${fsEl() ? "Exit full screen" : "⛶ Go full screen"}</button>
         ${mode === "table" ? `<button class="btn" id="afBtn">Auto full screen on tap: <b>${autoFs() ? "On" : "Off"}</b></button>` : ""}
-        ${restaurantSlug() ? `<button class="btn" id="changeTable">Choose this tablet's table</button>` : ""}
+        ${restaurantSlug() ? `<button class="btn" id="changeTable">Choose this tablet's table</button>
+        <button class="btn" id="switchRole">${savedRole(restaurantSlug()) === "manager" ? "Use this device as a table" : "Use this device as the manager"}</button>` : ""}
         
         ${mode === "manager" && !lockedLounge() ? `<button class="btn" id="pinSet">🔒 ${staffPinHash ? "Change staff PIN" : "Set staff PIN for tablets"}</button>
           ${staffPinHash ? `<button class="btn ghost danger" id="pinOff">Remove staff PIN</button>` : ""}
@@ -711,6 +733,8 @@ window.qrcode = function(){ let rows = null;
         if (af) af.onclick = () => { store.set("beseen_autofs", autoFs() ? "off" : "on"); settingsSheet(); };
         const changeTable = s.querySelector("#changeTable");
         if (changeTable) changeTable.onclick = () => { closeModal(); openTableChoices(); };
+        const switchRole = s.querySelector("#switchRole");
+        if (switchRole) switchRole.onclick = () => { closeModal(); chooseDeviceRole(savedRole(restaurantSlug()) === "manager" ? "table" : "manager"); };
       });
   }
   // Table gear needs a long press so guests don't open it by accident
@@ -1649,22 +1673,102 @@ window.qrcode = function(){ let rows = null;
     showTablePicker(slug, choices);
   }
   function gateMessage(text){ const el = $("#gateErr"); if (el) el.textContent = text || ""; }
-  async function bootLocationTablet(slug){
-    show("gate");
+  function unlockKey(slug){ return "beseen_tablet_unlock:" + slug; }
+  function roleKey(slug){ return "beseen_tablet_role:" + slug; }
+  function tabletUnlocked(slug){
+    try { return localStorage.getItem(unlockKey(slug)) === "1"; } catch(e) { return false; }
+  }
+  function savedRole(slug){
     try {
-      staffSession = await readStaffSession();
-    } catch(error) {
-      staffSession = null;
-      if (error && error.message === "role") {
-        gateMessage("This tablet needs the BeSeen owner or staff account.");
-        try { await (await beSeenClient()).auth.signOut(); } catch(e) {}
-      } else {
-        gateMessage("BeSeen sign-in is not available right now.");
-      }
+      const role = localStorage.getItem(roleKey(slug));
+      return role === "manager" || role === "table" ? role : "";
+    } catch(e) { return ""; }
+  }
+  function rememberRole(slug, role){
+    try { localStorage.setItem(roleKey(slug), role); } catch(e) {}
+  }
+  async function restaurantLabel(slug){
+    try {
+      const res = await fetch("/api/upload-location-image?kind=table-screen&location=" + encodeURIComponent(slug), { cache: "no-store" });
+      const data = await res.json();
+      if (data.location && data.location.name) return data.location.name;
+    } catch(e) {}
+    return "This restaurant";
+  }
+  async function showRoleChoice(slug){
+    const name = await restaurantLabel(slug);
+    $("#roleHint").textContent = name + ". Choose whether this device is the manager or a table.";
+    show("pickRole");
+  }
+  async function showManagerHome(slug){
+    mode = "manager";
+    const name = await restaurantLabel(slug);
+    $("#managerTitle").textContent = name;
+    $("#managerBody").textContent = "This iPad is the manager for " + name + ". A table tablet uses the same passcode, then chooses Table and its table number.";
+    show("managerHome");
+  }
+  async function chooseDeviceRole(role){
+    const slug = restaurantSlug();
+    if (!slug) return;
+    rememberRole(slug, role);
+    if (role === "manager") { await showManagerHome(slug); return; }
+    await afterStaffSignIn(slug);
+  }
+  async function continueTablet(slug){
+    const role = savedRole(slug);
+    if (role === "manager") { await showManagerHome(slug); return; }
+    if (role === "table") { await afterStaffSignIn(slug); return; }
+    await showRoleChoice(slug);
+  }
+  let gateCode = "";
+  let gateFails = 0;
+  let gateLockedUntil = 0;
+  function paintGateDots(){
+    document.querySelectorAll("#gateDots i").forEach((dot, i) => dot.classList.toggle("on", i < gateCode.length));
+  }
+  async function submitGateCode(){
+    if (gateCode.length !== 4) return;
+    if (Date.now() < gateLockedUntil) {
+      gateCode = "";
+      paintGateDots();
+      gateMessage("Too many tries. Wait a minute.");
       return;
     }
-    if (!staffSession) return;
-    await afterStaffSignIn(slug);
+    const attempt = gateCode;
+    gateCode = "";
+    paintGateDots();
+    gateMessage("");
+    try {
+      const res = await fetch("/api/upload-location-image", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "table-passcode", passcode: attempt, location: restaurantSlug() })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        gateFails += 1;
+        gateMessage(data.error || "Wrong passcode.");
+        if (gateFails >= 5) {
+          gateLockedUntil = Date.now() + 60000;
+          gateFails = 0;
+          gateMessage("Too many tries. Wait a minute.");
+        }
+        return;
+      }
+      gateFails = 0;
+      try { localStorage.setItem(unlockKey(restaurantSlug()), "1"); } catch(e) {}
+      await continueTablet(restaurantSlug());
+    } catch(e) {
+      gateMessage("Passcode check is not available right now.");
+    }
+  }
+  async function bootLocationTablet(slug){
+    if (tabletUnlocked(slug)) {
+      await continueTablet(slug);
+      return;
+    }
+    show("gate");
+    paintGateDots();
   }
 
   async function start(){
@@ -1691,35 +1795,23 @@ window.qrcode = function(){ let rows = null;
   }
 
   const openedSlug = restaurantSlug();
-  $("#gateForm").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const slug = restaurantSlug();
-    if (!slug) return;
-    const button = $("#gateBtn");
-    gateMessage("");
-    button.disabled = true;
-    try {
-      const sb = await beSeenClient();
-      const email = $("#gateEmail").value.trim();
-      const password = $("#gatePassword").value;
-      const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) { gateMessage(error.message || "Sign in failed."); return; }
-      $("#gatePassword").value = "";
-      staffSession = await readStaffSession();
-      if (!staffSession) { gateMessage("Sign in did not start a session."); return; }
-      await afterStaffSignIn(slug);
-    } catch(error) {
-      staffSession = null;
-      if (error && error.message === "role") {
-        gateMessage("This tablet needs the BeSeen owner or staff account.");
-        try { await (await beSeenClient()).auth.signOut(); } catch(e) {}
-      } else {
-        gateMessage("Sign in failed.");
-      }
-    } finally {
-      button.disabled = false;
-    }
+  const gatePad = $("#gatePad");
+  if (gatePad) gatePad.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-k]");
+    if (!button || Date.now() < gateLockedUntil) return;
+    const key = button.dataset.k;
+    if (key === "c") gateCode = "";
+    else if (key === "b") gateCode = gateCode.slice(0, -1);
+    else if (gateCode.length < 4) gateCode += key;
+    paintGateDots();
+    if (gateCode.length === 4) submitGateCode();
   });
+  const roleManager = $("#roleManager");
+  const roleTable = $("#roleTable");
+  if (roleManager) roleManager.addEventListener("click", () => chooseDeviceRole("manager"));
+  if (roleTable) roleTable.addEventListener("click", () => chooseDeviceRole("table"));
+  const managerAsTable = $("#managerAsTable");
+  if (managerAsTable) managerAsTable.addEventListener("click", () => chooseDeviceRole("table"));
   $("#pickSave").addEventListener("click", () => chooseTabletTable(restaurantSlug(), $("#pickNum").value));
   $("#pickNum").addEventListener("keydown", (event) => {
     if (event.key === "Enter") chooseTabletTable(restaurantSlug(), $("#pickNum").value);

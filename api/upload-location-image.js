@@ -402,7 +402,11 @@ export async function POST(request) {
     if (body && String(body.kind || '') === 'table-calls') return listTableCalls(body.location, body.token, body.table);
     if (body && String(body.kind || '') === 'table-call') return saveTableCall(body);
     if (body && String(body.kind || '') === 'table-call-done') return closeTableCalls(body);
-    if (body && String(body.kind || '') === 'table-call-clear') return closeTableCalls(body);
+    if (body && String(body.kind || '') === 'table-call-clear') {
+      const onlyKind = String(body.call || '');
+      if (onlyKind && !CALL_KINDS.has(onlyKind)) return json({ error: 'Unknown table request.' }, 400);
+      return closeTableCalls(body, onlyKind || undefined);
+    }
   }
   const supabase = db();
   if (!supabase) return json({ error: 'Supabase is not configured.' }, 503);

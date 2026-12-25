@@ -127,6 +127,12 @@
   #gate,#pickTable,#pickRole,#managerHome{width:800px;height:1280px;align-items:center;justify-content:center;text-align:center;padding:48px 40px;gap:16px;background:#05080f}
   #pickRole .choices{max-width:640px}
   #managerHome .btn{max-width:420px}
+  #managerHome{justify-content:flex-start;padding-top:72px;overflow:auto}
+  #managerCalls{width:100%;max-width:640px;display:flex;flex-direction:column;gap:12px;text-align:left}
+  .manager-call{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 18px;border:1px solid rgba(216,178,92,.45);border-radius:16px;background:#0b111d}
+  .manager-call strong{display:block;color:var(--gold);font-size:22px}
+  .manager-call span{color:var(--muted);font-size:15px}
+  .manager-call button{min-width:110px;height:48px;border-radius:12px;background:var(--gold);color:var(--accent-ink);font-weight:700}
   .gate-title{margin:0;font-family:var(--serif);font-size:48px;font-weight:700;color:var(--gold)}
   .gate-card{width:100%;max-width:480px;display:flex;flex-direction:column;gap:12px}
   .gate-card input{width:100%;background:#0b111d;border:1px solid var(--line);border-radius:12px;color:var(--text);font:inherit;font-size:18px;padding:14px 16px;-webkit-user-select:text;user-select:text}
@@ -332,6 +338,7 @@ window.qrcode = function(){ let rows = null;
   <div class="powered"><small>Powered by</small><b>BeSeen</b><span class="pw-sw"></span><em>Advertising</em></div>
   <h2 class="gate-title" id="managerTitle">Manager</h2>
   <p class="sub" id="managerBody">This iPad is the manager for this restaurant.</p>
+  <div id="managerCalls"></div>
   <button class="btn" id="managerAsTable" type="button">Use this device as a table instead</button>
 </section>
 
@@ -896,6 +903,21 @@ window.qrcode = function(){ let rows = null;
     }
     pullScreenAds();
     setInterval(pullScreenAds, 20000);
+    async function pullGuestCalls(){
+      const slug = restaurantSlug();
+      const table = savedTabletTable(slug);
+      if (!slug || !table) return;
+      try {
+        const data = await tabletApi({ kind: "table-calls", location: slug, table, token: tabletToken(slug) });
+        myCalls = {};
+        (data.calls || []).forEach(call => { myCalls[call.kind] = call; });
+        render();
+      } catch(e) {}
+    }
+    if (restaurantSlug()) {
+      pullGuestCalls();
+      setInterval(pullGuestCalls, 4000);
+    }
 
     db.collection("calls").where("deviceId", "==", id).onSnapshot(qs => {
       myCalls = {};
@@ -929,7 +951,7 @@ window.qrcode = function(){ let rows = null;
       const PHRASE = { waiter: "Server is coming", charcoal: "Coal is on the way", bill: "Staff notified — we'll be right with you", water: "Water is on the way" };
       const any = Object.values(myCalls);
       const phrase = Object.keys(myCalls).map(k => PHRASE[k] || "Staff notified — we'll be right with you").join(" · ");
-      $("#tStatus").textContent = guestNote || (!any.length ? "" : phrase + ". Requests are not stored yet.");
+      $("#tStatus").textContent = guestNote || (!any.length ? "" : phrase);
       $("#tCancel").classList.toggle("hidden", !guestNote && !any.length);
     }
 
@@ -972,23 +994,27 @@ window.qrcode = function(){ let rows = null;
     $("#menuClose").onclick = closeMenu;
     $("#menuOv").addEventListener("click", e => { if (e.target.id === "menuOv") closeMenu(); });
     $("#payOv").addEventListener("click", e => { if (e.target.id === "payOv") closePay(); });
-    $("#payHelp").onclick = () => { closePay(); toast("A server is on the way with your check. Requests are not stored yet."); };
+    $("#payHelp").onclick = () => { closePay(); sendGuestCall("bill"); };
     document.querySelectorAll(".cmd").forEach(b => b.addEventListener("click", () => {
       if (b.dataset.kind === "bill") {
         openPay(payLinkFor() || "https://adsbeseen.com/?demo=pay-table-1");
         return;
       }
       if (b.dataset.kind === "waiter" || b.dataset.kind === "charcoal") {
-        guestNote = (b.dataset.kind === "charcoal" ? "Coal is on the way" : "Server is coming") + ". Requests are not stored yet.";
-        render();
+        sendGuestCall(b.dataset.kind);
       }
     }));
     $("#tCancel").addEventListener("click", async () => {
       guestNote = "";
+      myCalls = {};
+      render();
+      if (restaurantSlug()) {
+        try { await tabletApi({ kind: "table-call-clear", location: restaurantSlug(), table: shownTable(), token: tabletToken(restaurantSlug()) }); }
+        catch(e) { toast("Couldn't cancel. Try again."); }
+      }
       for (const k of Object.keys(myCalls)){
         try{ await db.doc("calls/" + id + "-" + k).delete(); }catch(e){}
       }
-      render();
     });
   }
 
@@ -1704,8 +1730,11 @@ window.qrcode = function(){ let rows = null;
     mode = "manager";
     const name = await restaurantLabel(slug);
     $("#managerTitle").textContent = name;
-    $("#managerBody").textContent = "This iPad is the manager for " + name + ". A table tablet uses the same passcode, then chooses Table and its table number.";
+    $("#managerBody").textContent = "Open requests from " + name + " show up here.";
     show("managerHome");
+    clearInterval(managerTimer);
+    refreshManagerCalls(slug);
+    managerTimer = setInterval(() => refreshManagerCalls(slug), 4000);
   }
   async function chooseDeviceRole(role){
     const slug = restaurantSlug();
@@ -1757,13 +1786,14 @@ window.qrcode = function(){ let rows = null;
       }
       gateFails = 0;
       try { localStorage.setItem(unlockKey(restaurantSlug()), "1"); } catch(e) {}
+      rememberTabletToken(restaurantSlug(), data.token);
       await continueTablet(restaurantSlug());
     } catch(e) {
       gateMessage("Passcode check is not available right now.");
     }
   }
   async function bootLocationTablet(slug){
-    if (tabletUnlocked(slug)) {
+    if (tabletUnlocked(slug) && tabletToken(slug)) {
       await continueTablet(slug);
       return;
     }
@@ -1771,7 +1801,96 @@ window.qrcode = function(){ let rows = null;
     paintGateDots();
   }
 
+  function makeLiveTabletDb(){
+    const S = {};
+    const subs = new Set();
+    const fire = () => subs.forEach(f => { try{ f(); }catch(e){} });
+    const snapDoc = path => { const d = S[path]; return { id: path.split("/").pop(), exists: d !== undefined, data: () => d && JSON.parse(JSON.stringify(d)), metadata: { fromCache: false } }; };
+    const col = (path, flt) => {
+      const docs = () => Object.keys(S).filter(k => k.startsWith(path + "/") && k.split("/").length === path.split("/").length + 1)
+        .filter(k => !flt || S[k][flt[0]] === flt[1]).map(snapDoc);
+      return {
+        where: (f, op, v) => col(path, [f, v]),
+        get: async () => ({ docs: docs() }),
+        onSnapshot: (next) => { const run = () => { const ds = docs(); next({ docs: ds, size: ds.length, empty: !ds.length, docChanges: () => [], metadata: { fromCache: false } }); }; subs.add(run); setTimeout(run, 30); return () => subs.delete(run); },
+      };
+    };
+    return {
+      doc: path => ({
+        get: async () => snapDoc(path),
+        set: async d => { S[path] = JSON.parse(JSON.stringify(d)); fire(); },
+        update: async d => { if (S[path]) Object.assign(S[path], d); fire(); },
+        delete: async () => { delete S[path]; fire(); },
+        onSnapshot: next => { const run = () => next(snapDoc(path)); subs.add(run); setTimeout(run, 30); return () => subs.delete(run); },
+      }),
+      collection: path => col(path),
+    };
+  }
+  function tokenKey(slug){ return "beseen_tablet_token:" + slug; }
+  function tabletToken(slug){
+    try { return localStorage.getItem(tokenKey(slug)) || ""; } catch(e) { return ""; }
+  }
+  function rememberTabletToken(slug, token){
+    try { if (token) localStorage.setItem(tokenKey(slug), token); } catch(e) {}
+  }
+  async function tabletApi(body){
+    const res = await fetch("/api/upload-location-image", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Request failed.");
+    return data;
+  }
+  const CALL_LABEL = { waiter: "Assistance", charcoal: "Charcoal", bill: "Check" };
+  async function sendGuestCall(kind){
+    const slug = restaurantSlug();
+    const table = savedTabletTable(slug);
+    if (!slug || !table) return;
+    const note = kind === "charcoal" ? "Coal is on the way" : kind === "bill" ? "A server is on the way with your check" : "Server is coming";
+    try {
+      await tabletApi({ kind: "table-call", call: kind, location: slug, table, token: tabletToken(slug) });
+      const status = $("#tStatus");
+      if (status) status.textContent = note + ".";
+      toast(note + ".");
+    } catch(e) {
+      toast(e.message || "Couldn't send. Try again.");
+    }
+  }
+  let managerTimer = null;
+  async function refreshManagerCalls(slug){
+    const box = $("#managerCalls");
+    if (!box) return;
+    try {
+      const data = await tabletApi({ kind: "table-calls", location: slug, token: tabletToken(slug) });
+      const calls = Array.isArray(data.calls) ? data.calls : [];
+      if (!calls.length) {
+        box.innerHTML = "<p class=\"sub\">No open requests.</p>";
+        return;
+      }
+      box.innerHTML = calls.map(call => `<div class="manager-call"><div><strong>Table ${esc(call.table)}</strong><span>${esc(CALL_LABEL[call.kind] || "Request")}</span></div><button type="button" data-id="${esc(call.id)}">Done</button></div>`).join("");
+      box.querySelectorAll("button").forEach(button => {
+        button.onclick = async () => {
+          button.disabled = true;
+          try { await tabletApi({ kind: "table-call-done", id: button.dataset.id, location: slug, token: tabletToken(slug) }); }
+          catch(e) { toast(e.message || "Couldn't update that request."); }
+          refreshManagerCalls(slug);
+        };
+      });
+    } catch(e) {
+      box.innerHTML = "<p class=\"sub\">" + esc(e.message || "Could not load requests.") + "</p>";
+    }
+  }
+
   async function start(){
+    if (restaurantSlug()) {
+      db = makeLiveTabletDb();
+      room = null;
+      mode = "table";
+      runTable();
+      return;
+    }
     if (DEMO){
       db = makeDemoDb(); room = null; mode = "table";
       runTable();
